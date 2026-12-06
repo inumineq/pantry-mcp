@@ -17,7 +17,8 @@ services:
       TS_USERSPACE: "true"
     volumes:
       - tailscale-state:/var/lib/tailscale
-      - ./serve.json:/config/serve.json:ro
+      # serve.json: kun dit tailnet. serve.funnel.json: offentligt via Funnel (kræver OAuth).
+      - ./${TS_SERVE_FILE:-serve.json}:/config/serve.json:ro
     restart: unless-stopped
 
   pantry:
@@ -34,6 +35,9 @@ services:
       PANTRY_HOST: 127.0.0.1
       PANTRY_PORT: "8000"
       OFF_LOOKUP: ${OFF_LOOKUP:-true}
+      # OAuth til claude.ai og Claude Desktop. Slås til, når begge er sat. Se docs/self-hosting.md.
+      PANTRY_PUBLIC_URL: ${PANTRY_PUBLIC_URL:-}
+      PANTRY_OAUTH_PASSWORD: ${PANTRY_OAUTH_PASSWORD:-}
     volumes:
       - pantry-data:/data
     restart: unless-stopped

@@ -20,6 +20,9 @@ services:
     environment:
       PANTRY_TOKEN: ${PANTRY_TOKEN:?Sæt PANTRY_TOKEN i deploy/.env}
       OFF_LOOKUP: ${OFF_LOOKUP:-true}
+      # OAuth til claude.ai og Claude Desktop. Slås til, når begge er sat. Se docs/self-hosting.md.
+      PANTRY_PUBLIC_URL: ${PANTRY_PUBLIC_URL:-}
+      PANTRY_OAUTH_PASSWORD: ${PANTRY_OAUTH_PASSWORD:-}
     volumes:
       - pantry-data:/data
     restart: unless-stopped
