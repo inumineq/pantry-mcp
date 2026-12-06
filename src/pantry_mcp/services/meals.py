@@ -371,7 +371,9 @@ def confirm_consumption(
                 target, status = max(g["assumed"] + left - float(remaining_quantity), 0.0), "corrected"
             else:
                 target, status = g["assumed"], "confirmed"
-            taken, shortfall = _set_taken(conn, g["assumption_ids"], target, source=source, actor=actor)
+            # En afvisning lægger tilbage uden at nogen har set varen; den bekræftes ikke.
+            taken, shortfall = _set_taken(conn, g["assumption_ids"], target, source=source, actor=actor,
+                                          confirm=not rejected)
             now = clock.iso(clock.now())
             for aid in g["assumption_ids"]:
                 conn.execute("UPDATE consumption_assumptions SET status = ?, resolved_at = ? WHERE id = ?",
@@ -389,12 +391,12 @@ def _fresh(conn: sqlite3.Connection, group: dict[str, Any]) -> list[dict[str, An
 
 
 def _set_taken(conn: sqlite3.Connection, assumption_ids: list[int], target: float, *, source: str,
-               actor: str | None) -> tuple[float, float]:
+               actor: str | None, confirm: bool) -> tuple[float, float]:
     """Ret lageret, så antagelserne tilsammen har trukket `target`. Returnerer (taget, mangel).
 
     Mindre end nu: læg tilbage i omvendt rækkefølge. Mere: træk fra varerne i rækkefølge, så længe
-    der er noget. Hver ændring går gennem `adjust_stock` (hændelsestype `adjusted`), og
-    `assumed_delta` opdateres til nettoeffekten.
+    der er noget. Hver ændring går gennem `adjust_stock` (hændelsestype `adjusted`, bekræfter varen
+    kun med `confirm`), og `assumed_delta` opdateres til nettoeffekten.
     """
     rows = [conn.execute("SELECT * FROM consumption_assumptions WHERE id = ?", (aid,)).fetchone()
             for aid in assumption_ids]
@@ -409,7 +411,8 @@ def _set_taken(conn: sqlite3.Connection, assumption_ids: list[int], target: floa
         change = min(diff, current) if diff > 0 else -min(-diff, taken[r["id"]])
         if abs(change) <= _EPS:
             continue
-        stock.adjust_stock(conn, r["stock_item_id"], q(current - change), source=source, actor=actor)
+        stock.adjust_stock(conn, r["stock_item_id"], q(current - change), source=source, actor=actor,
+                           confirm=confirm)
         taken[r["id"]] = q(taken[r["id"]] + change)
         diff = q(diff - change)
         conn.execute("UPDATE consumption_assumptions SET assumed_delta = ? WHERE id = ?", (-taken[r["id"]], r["id"]))
@@ -438,7 +441,7 @@ def mark_meal(conn: sqlite3.Connection, meal_id: int, status: str, *, source: st
             active = conn.execute("SELECT id FROM consumption_assumptions WHERE meal_id = ? AND status != 'rejected'"
                                   " ORDER BY id", (meal_id,)).fetchall()
             for r in active:
-                _set_taken(conn, [r["id"]], 0.0, source=source, actor=actor)
+                _set_taken(conn, [r["id"]], 0.0, source=source, actor=actor, confirm=False)
                 conn.execute("UPDATE consumption_assumptions SET status = 'rejected', resolved_at = ? WHERE id = ?",
                              (clock.iso(clock.now()), r["id"]))
             rolled_back = len(active)
