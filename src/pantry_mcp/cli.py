@@ -6,6 +6,7 @@ Nye underkommandoer: tilføj en parser i `build_parser` med `set_defaults(func=.
 import argparse
 import dataclasses
 import sys
+from pathlib import Path
 
 import anyio
 
@@ -29,6 +30,24 @@ def _serve(settings: Settings, args: argparse.Namespace) -> None:
     run(dataclasses.replace(settings, **overrides))
 
 
+def _import_baseline(settings: Settings, args: argparse.Namespace) -> None:
+    from pantry_mcp.db import open_db
+    from pantry_mcp.domain import PantryError
+    from pantry_mcp.services.baseline import import_baseline_csv
+
+    try:
+        text = Path(args.csv).read_text(encoding="utf-8-sig")
+        conn = open_db(settings.db_path)
+        try:
+            result = import_baseline_csv(conn, text, dry_run=args.dry_run)
+        finally:
+            conn.close()
+    except (OSError, PantryError) as e:
+        sys.exit(f"Fejl: {e}")
+    prefix = "Prøvekørsel (intet gemt): " if args.dry_run else ""
+    print(f"{prefix}{result['created']} oprettet, {result['updated']} opdateret, {result['unchanged']} uændret.")
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="pantry-mcp", description="Lokal MCP-server til husstandens lager.")
     parser.set_defaults(func=_stdio)
@@ -38,6 +57,11 @@ def build_parser() -> argparse.ArgumentParser:
     serve.add_argument("--host", help="Overskriver PANTRY_HOST.")
     serve.add_argument("--port", type=int, help="Overskriver PANTRY_PORT.")
     serve.set_defaults(func=_serve)
+
+    baseline = sub.add_parser("import-baseline", help="Indlæs baseline fra en CSV-fil (kan køres igen uden dubletter).")
+    baseline.add_argument("csv", help="Kolonner: name,min_quantity,unit,category,preferred_store,search_term,note.")
+    baseline.add_argument("--dry-run", action="store_true", help="Vis resultatet uden at gemme.")
+    baseline.set_defaults(func=_import_baseline)
     return parser
 
 
