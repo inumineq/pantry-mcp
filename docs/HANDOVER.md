@@ -6,6 +6,9 @@ stedet for at lave den.
 
 ## Faste regler for alle WP
 
+0. **Produkt til alle.** Pantry er en pakke, som hver bruger selv installerer og hoster. Intet må
+   være skræddersyet til én husstand: defaults er generiske, og alt husstandsspecifikt er
+   konfiguration eller data.
 1. **Offentligt repo.** Ingen private oplysninger i kode, tests, docs eller commits: ingen rigtige
    ordre-id'er, beløb, navne, adresser, hostnavne, tailnet-navne eller e-mails. Brug generiske
    eksempler ("Letmælk", "6 portioner bolognese i fryseren").
