@@ -29,7 +29,7 @@ def register(server: MCPServer, ctx: Context) -> None:
     @server.tool()
     @guarded
     def list_locations() -> dict[str, Any]:
-        """Vis lagerets zoner (køleskab, fryser, skabe, kælder osv.) med antal varer i hver.
+        """Vis lagerets zoner (køleskab, fryser, skabe, lager osv.) med antal varer i hver.
 
         Brug den, når du skal vide, hvilke zoner der findes, før du lægger noget på lager eller
         flytter det."""

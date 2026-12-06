@@ -42,18 +42,18 @@ def test_resolve_location_accepts_name_prefix_id_and_kind(conn, ref):
 
 def test_resolve_location_handles_danish_letters(conn):
     assert stock.resolve_location(conn, "køl")["name"] == "Køleskab"
-    assert stock.resolve_location(conn, "kæl")["name"] == "Kælder"
+    assert stock.resolve_location(conn, "lag")["name"] == "Lager"
 
 
 def test_unknown_location_lists_the_zones(conn):
-    with pytest.raises(PantryError, match="Køleskab, Fryser, Skab over komfur, Kælder"):
+    with pytest.raises(PantryError, match="Køleskab, Fryser, Skab, Lager"):
         stock.resolve_location(conn, "garage")
 
 
 def test_list_locations_counts_active_items(conn):
     add(conn, "Bolognese", 6, "fryser")
     counts = {loc["name"]: loc["items"] for loc in stock.list_locations(conn)}
-    assert counts == {"Køleskab": 0, "Fryser": 1, "Skab over komfur": 0, "Kælder": 0}
+    assert counts == {"Køleskab": 0, "Fryser": 1, "Skab": 0, "Lager": 0}
 
 
 # --- tilføj ------------------------------------------------------------------
@@ -100,7 +100,7 @@ def test_add_logs_an_added_event_with_source_ref(conn):
 def test_label_codes_follow_zone_kind_and_count_per_letter(conn):
     codes = [add(conn, n, 1, loc, label=True)["label_code"]
              for n, loc in [("Bolognese", "fryser"), ("Suppe", "fryser"), ("Rester", "køl"), ("Syltetøj", "skab"),
-                            ("Saft", "kælder"), ("Lasagne", "fryser")]]
+                            ("Saft", "lager"), ("Lasagne", "fryser")]]
     assert codes == ["F-001", "F-002", "K-001", "S-001", "L-001", "F-003"]
     assert add(conn, "Brød", 1, "fryser")["label_code"] is None
 
@@ -233,10 +233,10 @@ def test_thawing_gives_two_days_and_freezing_gives_ninety(conn):
 
 
 def test_move_between_non_freezer_zones_keeps_best_before(conn):
-    item = add(conn, "Kokosmælk", 1, "kælder", best_before="2027-03-01")
+    item = add(conn, "Kokosmælk", 1, "lager", best_before="2027-03-01")
     moved = stock.move_stock(conn, item["id"], "skab")["items"][0]
     assert (moved["location"], moved["best_before"], moved["best_before_estimated"]) == (
-        "Skab over komfur", "2027-03-01", False)
+        "Skab", "2027-03-01", False)
     assert json.loads(events(conn, item["id"])[-1]["meta_json"]) == {"from_location_id": 4, "to_location_id": 3}
 
 
@@ -297,7 +297,7 @@ def test_replay_quantity_matches_quantity_after_random_operations(conn):
     rng = random.Random(7)
     for name, loc in [("Bolognese", "fryser"), ("Letmælk", "køl"), ("Ris", "skab")]:
         add(conn, name, 10, loc, label=True)
-    zones = ["fryser", "køl", "skab", "kælder"]
+    zones = ["fryser", "køl", "skab", "lager"]
     for _ in range(200):
         rows = conn.execute("SELECT id, quantity FROM stock_items WHERE status = 'active'").fetchall()
         op = rng.choice(["consume", "adjust", "move", "discard", "add"]) if rows else "add"
@@ -423,7 +423,7 @@ async def test_acceptance_bolognese_in_the_freezer(server):
 
 async def test_tool_list_locations(server):
     res = await call(server, "list_locations")
-    assert [loc["name"] for loc in res["locations"]] == ["Køleskab", "Fryser", "Skab over komfur", "Kælder"]
+    assert [loc["name"] for loc in res["locations"]] == ["Køleskab", "Fryser", "Skab", "Lager"]
 
 
 async def test_tool_search_and_expiring(server, conn):

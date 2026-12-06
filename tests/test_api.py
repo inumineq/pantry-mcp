@@ -91,7 +91,7 @@ async def test_writes_go_through_services_and_the_event_log(settings, frozen_now
 
 async def test_ambiguous_gives_409_and_pantry_error_400(settings, frozen_now):
     async with running(settings) as (application, http):
-        await add(http, MILK, {**MILK, "location": "kælder"})
+        await add(http, MILK, {**MILK, "location": "lager"})
         amb = await http.post("/api/v1/stock/consume", json={"ref": "Letmælk", "amount": 1})
         assert amb.status_code == 409
         assert amb.json()["status"] == "ambiguous" and len(amb.json()["candidates"]) == 2

@@ -63,21 +63,21 @@ def test_dry_run_shows_items_as_they_would_be(conn):
 
 def test_location_from_category_table(conn):
     locations = [r["location"] for r in run(conn, ORDER[:3])["lines"]]
-    assert locations == ["Køleskab", "Fryser", "Skab over komfur"]
+    assert locations == ["Køleskab", "Fryser", "Skab"]
 
 
 def test_location_without_category_is_first_pantry_zone(conn):
-    assert run(conn, [line("Ukendt ting")])["lines"][0]["location"] == "Skab over komfur"
+    assert run(conn, [line("Ukendt ting")])["lines"][0]["location"] == "Skab"
 
 
 def test_location_follows_where_the_product_was_last(conn):
-    add(conn, "Smør", "kælder", category="Mejeri")
-    assert run(conn, [line("Smør", category="Mejeri")])["lines"][0]["location"] == "Kælder"
+    add(conn, "Smør", "lager", category="Mejeri")
+    assert run(conn, [line("Smør", category="Mejeri")])["lines"][0]["location"] == "Lager"
 
 
 def test_location_overrides_by_line_number_ref_and_name(conn):
-    result = run(conn, ORDER[:3], location_overrides={"1": "fryser", "1002": "kælder", "havregryn": "køl"})
-    assert [r["location"] for r in result["lines"]] == ["Fryser", "Kælder", "Køleskab"]
+    result = run(conn, ORDER[:3], location_overrides={"1": "fryser", "1002": "lager", "havregryn": "køl"})
+    assert [r["location"] for r in result["lines"]] == ["Fryser", "Lager", "Køleskab"]
 
 
 # --- import ----------------------------------------------------------------------

@@ -158,9 +158,10 @@ CREATE TRIGGER stock_events_no_delete BEFORE DELETE ON stock_events BEGIN
 END;
 
 -- Seed ------------------------------------------------------------------------
+-- Generiske standardzoner, én pr. zonetype. Omdøb, tilføj eller fjern med manage_locations.
 
 INSERT INTO locations (name, kind, sort_order) VALUES
     ('Køleskab', 'fridge', 10),
     ('Fryser', 'freezer', 20),
-    ('Skab over komfur', 'pantry', 30),
-    ('Kælder', 'storage', 40);
+    ('Skab', 'pantry', 30),
+    ('Lager', 'storage', 40);

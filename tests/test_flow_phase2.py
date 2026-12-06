@@ -34,7 +34,7 @@ async def test_delivery_meal_plan_questions_and_shopping(server, conn, frozen_no
     assert preview["status"] == "ok" and preview["dry_run"] is True
     zones = {line["product"]: line["location"] for line in preview["lines"] if line["status"] != "skipped"}
     assert zones["Æg str. M/L øko."] == "Køleskab"
-    assert zones["Kokosmælk 17-19% øko."] == "Skab over komfur"
+    assert zones["Kokosmælk 17-19% øko."] == "Skab"
     assert await egg_quantity(server) == 0
 
     # 2. Brugeren bekræfter. Samme ordre kan ikke importeres to gange.

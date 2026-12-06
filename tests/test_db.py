@@ -11,7 +11,7 @@ def test_migrations_create_schema_and_seed(conn):
               "meal_plans", "meals", "meal_ingredients", "consumption_assumptions"]:
         assert t in tables
     names = [r["name"] for r in conn.execute("SELECT name FROM locations ORDER BY sort_order")]
-    assert names == ["Køleskab", "Fryser", "Skab over komfur", "Kælder"]
+    assert names == ["Køleskab", "Fryser", "Skab", "Lager"]
 
 
 def test_migrate_is_idempotent(conn):
@@ -43,7 +43,7 @@ def test_fts_indexes_products_and_name_aliases(conn):
 async def test_server_builds(server):
     names = {t.name for t in await server.list_tools()}
     assert names == {"list_locations", "list_stock", "search_stock", "get_expiring", "add_stock",
-                     "consume_stock", "adjust_stock", "move_stock", "discard_stock",
+                     "consume_stock", "adjust_stock", "move_stock", "discard_stock", "manage_locations",
                      "import_items", "manage_baseline", "get_shopping_suggestions",
                      "check_recipe", "consume_recipe", "register_meal_plan", "get_pending_confirmations",
                      "confirm_consumption", "mark_meal"}
