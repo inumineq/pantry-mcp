@@ -31,6 +31,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from pantry_mcp import dashboard
 from pantry_mcp.auth import PantryOAuthProvider, build_oauth
 from pantry_mcp.config import Settings
 from pantry_mcp.server import build_server
@@ -64,6 +65,7 @@ def check_settings(settings: Settings) -> None:
             f"PANTRY_TOKEN er ikke sat, og PANTRY_HOST er {settings.host!r}. Uden token må serveren "
             f"kun lytte på {LOOPBACK}. Sæt PANTRY_TOKEN eller PANTRY_HOST={LOOPBACK}."
         )
+    dashboard.check_settings(settings)
 
 
 # --- Logging -----------------------------------------------------------------------------
@@ -141,7 +143,9 @@ class AccessGuard:
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         path = scope.get("path", "")
-        if scope["type"] != "http" or path in OPEN_PATHS or (self.oauth is not None and self.oauth.is_open(path)):
+        # Dashboardet håndhæver selv PANTRY_DASHBOARD_AUTH (se pantry_mcp.dashboard).
+        if (scope["type"] != "http" or path in OPEN_PATHS or dashboard.is_dashboard_path(path)
+                or (self.oauth is not None and self.oauth.is_open(path))):
             await self.app(scope, receive, send)
             return
         if self.token is not None or self.oauth is not None:
@@ -258,6 +262,7 @@ def create_app(settings: Settings) -> FastAPI:
     app.include_router(api_v1)
     if oauth is not None:
         app.router.routes.extend(oauth.routes())
+    dashboard.mount(app, settings)
     app.mount("/", mcp_app)  # Sidst: FastAPI-ruterne vinder; MCP-appen ejer `/mcp`.
     app.add_middleware(AccessGuard, token=settings.token, oauth=oauth)
     app.add_middleware(RequestLog)

@@ -1,0 +1,2 @@
+{% for p in products %}<option value="{{ p.name }}">{% if p.brand %}{{ p.brand }} · {% endif %}{% if p.in_stock %}{{ p.in_stock|num }} på lager{% else %}ikke på lager{% endif %}</option>
+{% endfor %}

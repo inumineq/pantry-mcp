@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="da">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#4f6b5a">
+  <meta name="htmx-config" content='{"includeIndicatorStyles": false, "allowEval": false, "responseHandling": [{"code": "204", "swap": false}, {"code": "...", "swap": true}]}'>
+  <title>{% block title %}Pantry{% endblock %} · Pantry</title>
+  <link rel="manifest" href="/static/manifest.webmanifest">
+  <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/static/icon-192.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <link rel="stylesheet" href="/static/app.css?v={{ version }}">
+  <script src="/static/vendor/htmx.min.js?v={{ version }}" defer></script>
+  <script src="/static/app.js?v={{ version }}" defer></script>
+  <script src="/static/scanner.js?v={{ version }}" defer></script>
+  {% block head %}{% endblock %}
+</head>
+<body class="{% if kiosk %}kiosk{% endif %}" hx-boost="true">
+  <header class="top">
+    {% block header %}<a class="brand" href="/dashboard/">Pantry</a>{% endblock %}
+  </header>
+  <main id="main">
+    {% block main %}{% endblock %}
+  </main>
+  {% if not kiosk %}
+  {% set here = request.url.path %}
+  <nav class="tabs" aria-label="Hovedmenu">
+    <a href="/dashboard/" {% if here == '/dashboard/' or here.startswith('/dashboard/zone') %}aria-current="page"{% endif %}>Oversigt</a>
+    <a href="/dashboard/tilfoej" {% if here.startswith('/dashboard/tilfoej') %}aria-current="page"{% endif %}>Tilføj</a>
+    <a href="/dashboard/indkoeb" {% if here.startswith('/dashboard/indkoeb') %}aria-current="page"{% endif %}>Indkøb</a>
+    <a href="/dashboard/bekraeft" {% if here.startswith('/dashboard/bekraeft') %}aria-current="page"{% endif %}>Bekræft</a>
+    <a href="/dashboard/optaelling" {% if here.startswith('/dashboard/optaelling') %}aria-current="page"{% endif %}>Optæl</a>
+  </nav>
+  {% endif %}
+</body>
+</html>

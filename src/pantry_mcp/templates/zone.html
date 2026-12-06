@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}{{ zone.name }}{% endblock %}
+{% block header %}<a class="back" href="/dashboard/" aria-label="Til oversigten">‹</a><h1>{{ zone.name }}</h1><a class="button small" href="/dashboard/tilfoej?zone={{ zone.id }}">Tilføj</a>{% endblock %}
+{% block main %}
+{% if not groups %}
+<section class="card"><p class="muted">{{ zone.name }} er tom.</p></section>
+{% endif %}
+{% for category, items in groups %}
+<section class="group">
+  <h2>{{ category }}</h2>
+  {% for item in items %}{% include "_item.html" %}{% endfor %}
+</section>
+{% endfor %}
+{% endblock %}

@@ -47,6 +47,9 @@ class Settings:
     @property
     def oauth_enabled(self) -> bool:
         return self.oauth_password is not None and self.public_url is not None
+    # Dashboardets adgang: "token" (samme bearer som API'et eller en login-cookie) eller "none"
+    # (åbent; kun tilladt bag en proxy på 127.0.0.1, fx Tailscale Serve).
+    dashboard_auth: str = "token"
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -60,4 +63,5 @@ class Settings:
             port=int(os.environ.get("PANTRY_PORT", "8000")),
             oauth_password=PasswordHash.from_plain(password) if password else None,
             public_url=public_url,
+            dashboard_auth=os.environ.get("PANTRY_DASHBOARD_AUTH", "token").strip().lower() or "token",
         )

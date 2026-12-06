@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}Indkøb{% endblock %}
+{% block main %}
+<h1>Indkøbsliste</h1>
+{% if suggestions %}
+<section class="card">
+  <ul class="list checklist" data-shopping>
+    {% for s in suggestions %}
+    <li>
+      <label class="row">
+        <input type="checkbox" data-line="{{ s.search_term or s.name }}: {{ s.missing|num }} {{ s.unit }}">
+        <span class="grow"><strong>{{ s.name }}</strong>{% if s.preferred_store %}<br><small>{{ s.preferred_store }}</small>{% endif %}</span>
+        <span>{{ s.missing|num }} {{ s.unit }}</span>
+      </label>
+      {% if s.uncertain %}<small class="muted">Der ligger også noget i en anden enhed, som ikke er talt med.</small>{% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  <button type="button" class="primary wide" data-copy>Kopiér liste</button>
+  <p class="muted" data-copy-status role="status"></p>
+  <details>
+    <summary>Vis som tekst</summary>
+    <textarea readonly rows="{{ suggestions|length + 1 }}" data-copy-text>{{ text }}</textarea>
+  </details>
+</section>
+{% else %}
+<section class="card"><p class="muted">Intet mangler i forhold til baselinen.</p></section>
+{% endif %}
+{% endblock %}
