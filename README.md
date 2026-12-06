@@ -48,7 +48,7 @@ så de passer til dit hjem.
 
 Serveren leverer også Pantry-appen: en webapp på `/app/`, som du kan lægge på telefonens
 hjemmeskærm (ingen App Store). Med den registrerer du varer, scanner stregkoder, tæller op, ser
-indkøbslisten og svarer på madplanens spørgsmål uden at åbne Claude. Andre i husstanden får adgang
+indkøbslisten og svarer på madplanens spørgsmål uden at åbne jeres AI-assistent. Andre i husstanden får adgang
 med et login-link. Se [docs/app.md](docs/app.md).
 
 ## Virker alene. Bedre sammen.
