@@ -11,7 +11,7 @@ def test_migrations_create_schema_and_seed(conn):
               "meal_plans", "meals", "meal_ingredients", "consumption_assumptions"]:
         assert t in tables
     names = [r["name"] for r in conn.execute("SELECT name FROM locations ORDER BY sort_order")]
-    assert names == ["Køleskab", "Fryser", "Skab over komfur", "Kælder"]
+    assert names == ["Køleskab", "Fryser", "Skab", "Lager"]
 
 
 def test_migrate_is_idempotent(conn):
