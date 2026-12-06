@@ -128,6 +128,9 @@ ovenfor og kræver altså også en offentlig server.
 - **`PANTRY_TOKEN` virker også udefra.** Bearer-tokenet giver fuld adgang til `/mcp` og
   `/api/v1` og bruges i Pantry-appens login-link. Når serveren er offentlig, skal det være langt
   og tilfældigt.
+- **Adgangskoden åbner også appen.** Med OAuth slået til kan du logge ind i Pantry-appen på
+  `/app/login` med `PANTRY_OAUTH_PASSWORD` ([app.md](app.md#adgangskoden)). Spærringen efter
+  forkerte forsøg gælder samlet for appen og claude.ai.
 
 Vil du ikke have en offentlig server, så brug stdio eller dit tailnet og spring claude.ai over.
 
@@ -184,20 +187,32 @@ forbindelser, der er logget ind med OAuth.
 **Fjern connectoren i claude.ai.** Det stopper Claude i at bruge den. Pantry har standard-
 endpointet `/revoke` (RFC 7009), som en klient kan kalde for at ugyldiggøre sine tokens. Om
 claude.ai kalder det, når du fjerner connectoren, styres af claude.ai. Vil du være sikker, så
-ryd også tokens som nedenfor.
+log også alle ud som nedenfor.
 
-**Ryd alle OAuth-tokens.** Virker med det samme, også mens serveren kører:
+**Log alle ud.** Virker med det samme, også mens serveren kører:
 
 ```bash
-docker compose exec pantry python -c "import sqlite3; c = sqlite3.connect('/data/pantry.db'); \
-c.executescript('DELETE FROM oauth_codes; DELETE FROM oauth_tokens; DELETE FROM oauth_clients;')"
+docker compose exec pantry pantry-mcp revoke-all
 ```
 
-(Tilføj `-f compose.tailscale.yaml` efter `docker compose` i Tailscale-varianten.)
+(Tilføj `-f compose.tailscale.yaml` efter `docker compose` i Tailscale-varianten. Uden Docker:
+`pantry-mcp revoke-all` med samme `PANTRY_DB` som serveren.)
+
+Kommandoen sletter alle OAuth-tokens og ubrugte login-koder og skifter nøglen bag Pantry-appens
+cookies, så også appen er logget ud på alle enheder ([app.md](app.md#log-alle-ud)). Den skriver,
+hvad den slettede, fx:
+
+```text
+Slettet: 1 OAuth-logins (1 adgangstokens, 1 refresh-tokens) og 0 ubrugte login-koder.
+Appens cookie-nøgle er skiftet: alle er logget ud af appen.
+PANTRY_TOKEN virker stadig. Skift det, hvis det er sluppet ud.
+```
+
+Bagefter skal connectoren i claude.ai forbindes igen.
 
 **Skift adgangskoden.** Sæt en ny `PANTRY_OAUTH_PASSWORD`, og genstart. Det forhindrer nye
-logins med den gamle adgangskode, men allerede udstedte tokens virker videre. Ryd derfor også
-tokens.
+logins med den gamle adgangskode, men allerede udstedte tokens og app-cookies virker videre. Kør
+derfor også `pantry-mcp revoke-all`.
 
 **Slå OAuth fra.** Tøm `PANTRY_PUBLIC_URL` og `PANTRY_OAUTH_PASSWORD`, og genstart. Så afvises
 alle OAuth-tokens, og login-siden findes ikke længere. Med Funnel: sæt også

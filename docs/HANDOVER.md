@@ -210,6 +210,14 @@ Ejer: `tools/resources.py`, `plugin/**`, `tests/test_resources.py`.
 
 Navngivning: brugerfladen hedder "Pantry-appen" (en webapp på egen server, kan lægges på
 hjemmeskærmen), ikke "dashboard". Sti `/app/`, env `PANTRY_APP_AUTH`, modul `webapp.py`.
+Kildeværdien i `stock_events.source` og `meal_plans.source` er `'app'` (`Source.APP`). Den blev
+rettet direkte i `001_init.sql` som en engangsundtagelse fra reglen om migrationer, fordi ingen
+version var udgivet. Fra første udgivelse gælder reglen igen uden undtagelser.
+
+Appens adgang følger API'et: bearer (statisk eller OAuth), ellers en cookie fra `/app/login`
+(login-link med token eller OAuth-adgangskoden). Cookien er en HMAC med nøglen i tabellen
+`app_secret` (migration 003). `pantry-mcp revoke-all` sletter OAuth-tokens og -koder og skifter
+nøglen.
 
 ## (Historisk overskrift) Planlægges, når fase 2 er merget.
 

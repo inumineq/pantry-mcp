@@ -13,8 +13,8 @@ varer, baseline) er data i databasen og ændres gennem Claude eller Pantry-appen
 | `PANTRY_PORT` | `8000` | Porten, `pantry-mcp serve` lytter på. |
 | `PANTRY_TZ` | `TZ`, ellers `Europe/Copenhagen` | Tidszonen til datoer, holdbarhed og madplanens "i går". IANA-navn, fx `Europe/Oslo`. |
 | `PANTRY_PUBLIC_URL` | ingen | Serverens offentlige adresse, kun scheme og host, fx `https://pantry.example.com`. Skal være `https`. Bruges i OAuth-metadata. |
-| `PANTRY_OAUTH_PASSWORD` | ingen | Adgangskoden på OAuth-login-siden. Gemmes kun som hash i hukommelsen. Brug en lang adgangskode. |
-| `PANTRY_APP_AUTH` | `token` | Adgang til Pantry-appen på `/app/`. `token`: bearer-tokenet eller cookien fra login-linket `/app/login?token=<PANTRY_TOKEN>`. `none`: ingen login; serveren starter kun med `none`, når `PANTRY_HOST` er `127.0.0.1`. Se [app.md](app.md). |
+| `PANTRY_OAUTH_PASSWORD` | ingen | Adgangskoden på OAuth-login-siden og i Pantry-appens login på `/app/login`. Gemmes kun som hash i hukommelsen. Brug en lang adgangskode. |
+| `PANTRY_APP_AUTH` | `token` | Adgang til Pantry-appen på `/app/`. `token`: samme regler som API'et (bearer med `PANTRY_TOKEN` eller et OAuth-adgangstoken) eller cookien fra `/app/login`, enten via login-linket `/app/login?token=<PANTRY_TOKEN>` eller med OAuth-adgangskoden. `none`: ingen login; serveren starter kun med `none`, når `PANTRY_HOST` er `127.0.0.1`. Se [app.md](app.md). |
 | `OFF_LOOKUP` | `true` | Opslag af stregkoder i [Open Food Facts](https://world.openfoodfacts.org). `false`, `0` eller `no` slår det fra, så Pantry ikke kontakter internettet. |
 | `XDG_DATA_HOME` | `~/.local/share` | Bruges kun til standardstien for `PANTRY_DB`. |
 
@@ -24,6 +24,9 @@ connector til `<PANTRY_PUBLIC_URL>/mcp` ([claude-ai.md](claude-ai.md)). `PANTRY_
 som bearer ved siden af.
 
 `pantry-mcp serve --host … --port …` overskriver `PANTRY_HOST` og `PANTRY_PORT`.
+
+`pantry-mcp revoke-all` logger alle ud: den sletter OAuth-tokens og -koder og skifter nøglen bag
+appens cookies. Den bruger `PANTRY_DB` ([app.md](app.md#log-alle-ud)).
 
 Uden token og på `127.0.0.1` afviser serveren også requests, hvis `Host`-headeren ikke er
 `localhost` eller `127.0.0.1`. Det beskytter mod DNS rebinding. Bag en reverse proxy eller
