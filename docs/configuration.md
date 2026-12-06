@@ -11,6 +11,7 @@ varer, baseline) er data i databasen og ændres gennem Claude eller dashboardet.
 | `PANTRY_TOKEN` | ingen | Bearer-token til `/mcp` og `/api/v1`. Klienter sender `Authorization: Bearer <token>`. `/healthz` er altid åben. Bruges ikke over stdio. |
 | `PANTRY_HOST` | `0.0.0.0` | Adressen, `pantry-mcp serve` lytter på. Uden `PANTRY_TOKEN` og uden OAuth nægter serveren at starte, medmindre værdien er `127.0.0.1`. |
 | `PANTRY_PORT` | `8000` | Porten, `pantry-mcp serve` lytter på. |
+| `PANTRY_TZ` | `TZ`, ellers `Europe/Copenhagen` | Tidszonen til datoer, holdbarhed og madplanens "i går". IANA-navn, fx `Europe/Oslo`. |
 | `PANTRY_PUBLIC_URL` | ingen | Serverens offentlige adresse, kun scheme og host, fx `https://pantry.example.com`. Skal være `https`. Bruges i OAuth-metadata. |
 | `PANTRY_OAUTH_PASSWORD` | ingen | Adgangskoden på OAuth-login-siden. Gemmes kun som hash i hukommelsen. Brug en lang adgangskode. |
 | `OFF_LOOKUP` | `true` | Opslag af stregkoder i [Open Food Facts](https://world.openfoodfacts.org). `false`, `0` eller `no` slår det fra, så Pantry ikke kontakter internettet. |
