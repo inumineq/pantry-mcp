@@ -1,0 +1,36 @@
+<dialog class="sheet scanner" id="scanner" aria-labelledby="scanner-title" data-scanner>
+  <div class="sheet-grab" data-sheet-grab><span></span></div>
+  <div class="sheet-body">
+    <header class="sheet-head">
+      <h2 id="scanner-title" tabindex="-1" autofocus>Scan stregkode</h2>
+      <button type="button" class="square" data-scan-close aria-label="Luk scanneren">{{ icon("close") }}</button>
+    </header>
+
+    <div class="viewfinder" data-scan-view>
+      <video data-scan-video playsinline muted></video>
+      <div class="reticle" aria-hidden="true"><i></i><i></i><i></i><i></i><b></b></div>
+      <output class="scan-code mono" data-scan-code hidden></output>
+      <div class="scan-tools">
+        <button type="button" data-scan-torch aria-pressed="false" hidden>{{ icon("torch", 20) }}Lys</button>
+        <button type="button" class="mono" data-scan-zoom aria-pressed="false" hidden>2×</button>
+      </div>
+    </div>
+
+    <div class="scan-error" data-scan-error role="alert" hidden>
+      <h3 data-scan-error-title></h3>
+      <p data-scan-error-text></p>
+      <button type="button" data-scan-retry hidden>Prøv igen</button>
+    </div>
+
+    <p class="scan-status" data-scan-status role="status">Hold stregkoden inden for rammen.</p>
+
+    <form class="inline scan-manual" data-scan-manual novalidate hx-boost="false">
+      <label>Eller skriv nummeret under stregkoden
+        <input class="mono" name="ean" inputmode="numeric" autocomplete="off" pattern="[0-9]{8}|[0-9]{12,14}"
+               placeholder="5701234567892" aria-describedby="scan-manual-hint">
+      </label>
+      <button>Slå op</button>
+    </form>
+    <p class="hint" id="scan-manual-hint" data-scan-manual-hint>8, 12 eller 13 cifre.</p>
+  </div>
+</dialog>
