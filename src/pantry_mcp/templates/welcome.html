@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% block title %}Velkommen{% endblock %}
+{% block header %}
+<a class="brand" href="/app/">{% include "art/logo.svg" %}<b>Pantry</b></a>
+<a class="skip" href="/app/" data-onboarding-done>Spring over</a>
+{% endblock %}
+{% block main %}
+<div class="welcome" data-onboarding>
+  <div class="slides" data-slides tabindex="0" aria-label="Introduktion i fire trin">
+    <section class="slide" aria-labelledby="w1">
+      <div class="slide-art">{% include "art/cabinet.svg" %}</div>
+      <h1 id="w1">Pantry ved, hvad I har hjemme</h1>
+      <p>Her ser du, hvad der ligger i køleskab, fryser og skabe, og hvad der snart skal bruges. Appen og jeres AI-assistent deler det samme lager, så det, du retter her, ved assistenten også.</p>
+    </section>
+
+    <section class="slide" aria-labelledby="w2">
+      <div class="slide-art zones-art">
+        <figure>{% include "art/zone-fridge.svg" %}<figcaption>Køleskab</figcaption></figure>
+        <figure>{% include "art/zone-freezer.svg" %}<figcaption>Fryser</figcaption></figure>
+        <figure>{% include "art/zone-pantry.svg" %}<figcaption>Skab</figcaption></figure>
+        <figure>{% include "art/zone-storage.svg" %}<figcaption>Lager</figcaption></figure>
+      </div>
+      <h1 id="w2">Alt ligger i en zone</h1>
+      <p>Hver vare hører til ét sted. Åbn en zone for at se, hvad der er i den, og tryk <b>Brugt</b>, når noget er væk. Rammer du forkert, kan du fortryde.</p>
+    </section>
+
+    <section class="slide" aria-labelledby="w3">
+      <div class="slide-art">{% include "art/homescreen.svg" %}</div>
+      <h1 id="w3">Læg appen på hjemmeskærmen</h1>
+      <div class="platform" data-platform-box>
+        <div data-platform="ios">
+          <h2>iPhone og iPad</h2>
+          <ol class="steps">
+            <li>Åbn appen i Safari, og tryk på Del {{ icon("share", 18) }}.</li>
+            <li>Vælg <b>Føj til hjemmeskærm</b>.</li>
+            <li>Tryk <b>Tilføj</b>.</li>
+          </ol>
+        </div>
+        <div data-platform="android">
+          <h2>Android</h2>
+          <ol class="steps">
+            <li>Åbn appen i Chrome, og tryk på menuen {{ icon("menu", 18) }}.</li>
+            <li>Vælg <b>Føj til startskærm</b> eller <b>Installér app</b>.</li>
+          </ol>
+          <button type="button" class="primary" data-install hidden>Installér nu</button>
+        </div>
+        <div data-platform="installed" hidden>
+          <p class="banner ok">Appen ligger allerede på hjemmeskærmen.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="slide" aria-labelledby="w4">
+      <div class="slide-art">{% include "art/scan.svg" %}</div>
+      <h1 id="w4">Scan stregkoden</h1>
+      <p>Appen bruger kameraet til at læse stregkoder, når du lægger varer på lager. Billederne forlader ikke telefonen. Du kan altid skrive nummeret eller navnet i stedet.</p>
+      <button type="button" data-camera-ask>Giv adgang til kameraet</button>
+      <p class="hint" data-camera-status role="status"></p>
+    </section>
+  </div>
+
+  <footer class="welcome-foot">
+    <div class="dots" data-dots aria-hidden="true"><i class="on"></i><i></i><i></i><i></i></div>
+    <a class="button primary wide" href="/app/" data-onboarding-next data-onboarding-done>Kom i gang</a>
+  </footer>
+</div>
+{% endblock %}

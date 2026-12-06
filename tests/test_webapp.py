@@ -63,7 +63,8 @@ def events(conn, item_id):
 
 
 VIEWS = ["/app/", "/app/zone/2", "/app/tilfoej", "/app/indkoeb", "/app/bekraeft",
-         "/app/optaelling", "/app/optaelling/2", "/app/historik"]
+         "/app/optaelling", "/app/optaelling/2", "/app/historik", "/app/velkommen",
+         "/app/udpak", "/app/udpak/vare", "/app/udpak/faerdig"]
 
 
 @pytest.mark.parametrize("path", VIEWS)
@@ -161,6 +162,38 @@ def test_failed_action_shows_the_error_on_the_card(client):
                        headers={**SAME, "HX-Request": "true"})
     assert resp.status_code == 200
     assert "ligger allerede i Fryser" in resp.text
+
+
+def test_item_page_gathers_every_action_for_the_sheet(client):
+    items = fill(conn_of(client))
+    bolognese = items["Bolognese"]
+    resp = client.get(f"/app/vare/{bolognese['id']}", headers=AUTH)
+    assert resp.status_code == 200
+    body = resp.text.split("data-sheet-body")[1]  # det, appen viser i arket
+    assert "Bolognese" in body and "6 portion" in body and bolognese["label_code"] in body
+    for action in ("brugt", "halvt", "flyt", "kasser"):
+        assert f'action="/app/vare/{bolognese["id"]}/{action}"' in body
+    assert 'name="to_location" value="1"' in body and 'name="to_location" value="2"' not in body  # ikke egen zone
+    assert all(f'value="{reason}"' in body for reason in webapp.DISCARD_REASONS)
+
+
+def test_item_page_is_404_for_unknown_and_used_items(client):
+    items = fill(conn_of(client))
+    assert client.get("/app/vare/999", headers=AUTH).status_code == 404
+    stock.consume_stock(conn_of(client), items["Yoghurt"]["id"], "brugt", source="mcp")
+    gone = client.get(f"/app/vare/{items['Yoghurt']['id']}", headers=AUTH)
+    assert gone.status_code == 404 and "ikke længere på lager" in gone.text
+
+
+def test_item_rows_link_to_the_item_page_and_keep_plain_forms(client):
+    """Uden JavaScript er kortet stadig links og formularer, der virker."""
+    items = fill(conn_of(client))
+    item_id = items["Bolognese"]["id"]
+    zone = client.get("/app/zone/2", headers=AUTH).text
+    assert f'href="/app/vare/{item_id}"' in zone
+    assert f'<form method="post" action="/app/vare/{item_id}/brugt"' in zone
+    overview = client.get("/app/", headers=AUTH).text
+    assert f'href="/app/vare/{items["Letmælk"]["id"]}"' in overview.split("Zoner")[0]
 
 
 # --- CSRF -------------------------------------------------------------------------------------
@@ -422,6 +455,130 @@ def test_add_rejects_bad_quantity(client):
     assert "ikke et tal" in resp.text
 
 
+# --- pak en levering ud -------------------------------------------------------------------------
+
+
+def unpack(client, varer="", **data):
+    return client.post("/app/udpak/vare", headers=SAME, follow_redirects=False,
+                       data={"quantity": "1", "unit": "stk", "varer": varer, **data})
+
+
+def test_unpack_adds_one_item_at_a_time_and_carries_the_ids_along(client):
+    conn = conn_of(client)
+    first = unpack(client, name="Rugbrød", location="2")
+    assert first.status_code == 303
+    [bread] = stock.list_stock(conn, location="Fryser")
+    assert first.headers["location"] == f"/app/udpak/vare?varer={bread['id']}"
+    assert events(conn, bread["id"])[0]["source"] == "app"
+
+    step = client.get(first.headers["location"], headers=AUTH).text
+    assert "Rugbrød ligger i Fryser" in step and "Næste vare" in step
+    assert f'name="varer" value="{bread["id"]}"' in step
+    assert 'value="2" required\n        checked' in step  # næste vare foreslås i samme zone
+
+    second = unpack(client, varer=str(bread["id"]), name="Smør", location="1", quantity="2")
+    [butter] = stock.list_stock(conn, location="Køleskab")
+    assert second.headers["location"] == f"/app/udpak/vare?varer={bread['id']},{butter['id']}"
+
+
+def test_unpack_summary_groups_by_zone_and_ignores_unknown_ids(client):
+    bread = unpack(client, name="Rugbrød", location="2").headers["location"].split("=")[1]
+    ids = unpack(client, varer=bread, name="Smør", location="1", quantity="2").headers["location"].split("=")[1]
+    done = client.get(f"/app/udpak/faerdig?varer={ids},999,abc", headers=AUTH).text
+    assert 'data-count="2"' in done and "varer er på plads" in done
+    assert done.index("Køleskab") < done.index("Smør") < done.index("Fryser") < done.index("Rugbrød")  # zonernes orden
+    assert "Ingen varer pakket ud" in client.get("/app/udpak/faerdig", headers=AUTH).text
+
+
+def test_unpack_keeps_the_progress_when_an_item_fails(client):
+    bread = unpack(client, name="Rugbrød", location="2").headers["location"].split("=")[1]
+    bad = unpack(client, varer=bread, name="Æg", location="1", quantity="mange")
+    assert bad.status_code == 400 and "ikke et tal" in bad.text
+    assert f'name="varer" value="{bread}"' in bad.text and 'value="Æg"' in bad.text
+    assert stock.list_stock(conn_of(client), location="Køleskab") == []
+
+
+def test_unpack_requires_same_origin(client):
+    resp = client.post("/app/udpak/vare", headers={**AUTH, "Origin": "http://evil.example"},
+                       data={"name": "Rugbrød", "quantity": "1", "location": "2"})
+    assert resp.status_code == 403
+    assert stock.list_stock(conn_of(client), location="Fryser") == []
+
+
+# --- app-skal: installation, scanner og introduktion ---------------------------------------------
+
+
+def test_manifest_and_icons_make_the_app_installable(client):
+    manifest = client.get("/static/manifest.webmanifest").json()
+    assert (manifest["display"], manifest["start_url"], manifest["scope"]) == ("standalone", "/app/", "/app/")
+    purposes = {icon["purpose"] for icon in manifest["icons"]}
+    assert {"any", "maskable"} <= purposes
+    for icon in manifest["icons"]:
+        assert client.get(icon["src"]).status_code == 200, icon["src"]
+    page = client.get("/app/", headers=AUTH).text
+    assert 'rel="manifest"' in page and 'rel="apple-touch-icon" href="/static/apple-touch-icon.png"' in page
+    assert page.count('name="theme-color"') == 2 and "viewport-fit=cover" in page
+    assert client.get("/static/apple-touch-icon.png").content.startswith(b"\x89PNG")
+
+
+def test_fonts_are_served_locally_with_their_licences(client):
+    css = client.get("/static/app.css").text
+    for name in ("schibsted-grotesk-400-700.woff2", "ibm-plex-mono-400.woff2", "ibm-plex-mono-500.woff2"):
+        assert name in css
+        assert client.get(f"/static/fonts/{name}").content[:4] == b"wOF2"
+    for licence in ("OFL-SchibstedGrotesk.txt", "OFL-IBMPlex.txt"):
+        assert "SIL OPEN FONT LICENSE" in client.get(f"/static/fonts/{licence}").text
+    assert "prefers-reduced-motion" in css and "prefers-color-scheme: dark" in css
+
+
+def test_scanner_sheet_always_offers_manual_entry(client):
+    page = client.get("/app/tilfoej", headers=AUTH).text
+    assert 'id="scanner"' in page and "data-scan-start" in page and "data-scan-form" in page
+    assert "data-scan-manual" in page and 'inputmode="numeric"' in page
+    assert "data-scan-torch" in page
+    scanner = client.get("/static/scanner.js").text
+    assert "BarcodeDetector" in scanner and "zxing.min.js" in scanner and "isSecureContext" in scanner
+    assert all(fmt in scanner for fmt in ("ean_13", "ean_8", "upc_a", "upc_e"))
+
+
+def test_pages_only_load_scripts_the_csp_allows(client):
+    """CSP'en tillader kun scripts fra serveren selv, så ingen side må have indlejret script."""
+    import re
+
+    for path in VIEWS:
+        resp = client.get(path, headers=AUTH)
+        assert "script-src" not in resp.headers["content-security-policy"]  # default-src 'self' gælder
+        for tag in re.findall(r"<script\b[^>]*>", resp.text):
+            assert 'src="/static/' in tag, (path, tag)
+        assert not re.search(r"\son[a-z]+=", resp.text), path
+
+
+def test_welcome_explains_install_on_both_platforms_and_can_be_skipped(client):
+    page = client.get("/app/velkommen", headers=AUTH).text
+    assert 'data-platform="ios"' in page and "Føj til hjemmeskærm" in page
+    assert 'data-platform="android"' in page and "Føj til startskærm" in page
+    assert "Spring over" in page and "data-camera-ask" in page
+    assert 'aria-label="Hovedmenu"' not in page  # ingen bundmenu på introduktionen
+    assert "/static/boot.js" not in page
+    assert 'href="/app/velkommen"' in client.get("/app/", headers=AUTH).text  # kan åbnes igen
+
+
+def test_first_visit_script_is_left_out_of_kiosk_and_denied_pages(client):
+    assert "/static/boot.js" in client.get("/app/", headers=AUTH).text
+    assert "/static/boot.js" not in client.get("/app/?kiosk=1", headers=AUTH).text
+    denied = client.get("/app/")
+    assert denied.status_code == 401 and "/static/boot.js" not in denied.text
+    assert 'aria-label="Hovedmenu"' not in denied.text
+    assert "pantry.onboarded" in client.get("/static/boot.js").text
+
+
+def test_overview_counts_open_questions(client):
+    fill(conn_of(client))
+    page = client.get("/app/", headers=AUTH).text
+    assert 'class="count mono">1<' in page
+    assert "Pak en levering ud" in page
+
+
 def test_product_autocomplete_returns_options(client):
     fill(conn_of(client))
     resp = client.get("/app/produkter", params={"name": "bolo"}, headers=AUTH)
@@ -540,4 +697,5 @@ def test_history_shows_events_and_waste_per_month(client):
     text = client.get("/app/historik", headers=AUTH).text
     assert "December 2026" in text and "1 kassering" in text
     assert "Kasseret</strong> Yoghurt" in text
-    assert "Appen" in text and "Claude" in text
+    assert "Appen" in text and "Assistenten" in text
+    assert "Claude" not in text  # appen er neutral over for, hvilken assistent husstanden bruger

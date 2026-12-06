@@ -3,36 +3,51 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#4f6b5a">
-  <meta name="htmx-config" content='{"includeIndicatorStyles": false, "allowEval": false, "responseHandling": [{"code": "204", "swap": false}, {"code": "...", "swap": true}]}'>
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#ECEDE5" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#171815" media="(prefers-color-scheme: dark)">
+  <meta name="htmx-config" content='{"includeIndicatorStyles": false, "allowEval": false, "globalViewTransitions": true, "scrollIntoViewOnBoost": false, "responseHandling": [{"code": "204", "swap": false}, {"code": "...", "swap": true}]}'>
   <title>{% block title %}Pantry{% endblock %} · Pantry</title>
   <link rel="manifest" href="/static/manifest.webmanifest">
+  <link rel="icon" href="/static/favicon.ico" sizes="32x32">
   <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
-  <link rel="apple-touch-icon" href="/static/icon-192.png">
+  <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Pantry">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <link rel="preload" href="/static/fonts/schibsted-grotesk-400-700.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/static/app.css?v={{ version }}">
+  {% if not bare and not kiosk %}<script src="/static/boot.js?v={{ version }}"></script>{% endif %}
   <script src="/static/vendor/htmx.min.js?v={{ version }}" defer></script>
   <script src="/static/app.js?v={{ version }}" defer></script>
   <script src="/static/scanner.js?v={{ version }}" defer></script>
   {% block head %}{% endblock %}
 </head>
-<body class="{% if kiosk %}kiosk{% endif %}" hx-boost="true">
+<body class="{% if kiosk %}kiosk{% endif %}{% if bare %} bare{% endif %}" hx-boost="true">
   <header class="top">
-    {% block header %}<a class="brand" href="/app/">Pantry</a>{% endblock %}
+    {% block header %}<a class="brand" href="/app/">{% include "art/logo.svg" %}<b>Pantry</b></a>{% endblock %}
   </header>
   <main id="main">
     {% block main %}{% endblock %}
   </main>
-  {% block nav %}{% if not kiosk %}
+  {% if not bare %}
+  {% if not kiosk %}
   {% set here = request.url.path %}
   <nav class="tabs" aria-label="Hovedmenu">
-    <a href="/app/" {% if here == '/app/' or here.startswith('/app/zone') %}aria-current="page"{% endif %}>Oversigt</a>
-    <a href="/app/tilfoej" {% if here.startswith('/app/tilfoej') %}aria-current="page"{% endif %}>Tilføj</a>
-    <a href="/app/indkoeb" {% if here.startswith('/app/indkoeb') %}aria-current="page"{% endif %}>Indkøb</a>
-    <a href="/app/bekraeft" {% if here.startswith('/app/bekraeft') %}aria-current="page"{% endif %}>Bekræft</a>
-    <a href="/app/optaelling" {% if here.startswith('/app/optaelling') %}aria-current="page"{% endif %}>Optæl</a>
+    <a href="/app/" {% if here == '/app/' or here.startswith('/app/zone') or here.startswith('/app/historik') %}aria-current="page"{% endif %}><i>{{ icon("box") }}</i>Lager</a>
+    <a href="/app/indkoeb" {% if here.startswith('/app/indkoeb') %}aria-current="page"{% endif %}><i>{{ icon("bag") }}</i>Indkøb</a>
+    <a class="tab-add" href="/app/tilfoej" {% if here.startswith('/app/tilfoej') or here.startswith('/app/udpak') %}aria-current="page"{% endif %}><i>{{ icon("plus", 26) }}</i>Tilføj</a>
+    <a href="/app/bekraeft" {% if here.startswith('/app/bekraeft') %}aria-current="page"{% endif %}><i>{{ icon("ask") }}</i>Bekræft</a>
+    <a href="/app/optaelling" {% if here.startswith('/app/optaelling') %}aria-current="page"{% endif %}><i>{{ icon("tally") }}</i>Optæl</a>
   </nav>
-  {% endif %}{% endblock %}
+  {% endif %}
+  <dialog class="sheet" id="sheet" aria-label="Vare">
+    <div class="sheet-grab" data-sheet-grab><span></span></div>
+    <div class="sheet-body" data-sheet-target></div>
+  </dialog>
+  {% include "_scanner.html" %}
+  <div class="toasts" id="toasts" aria-live="polite"></div>
+  {% endif %}
 </body>
 </html>

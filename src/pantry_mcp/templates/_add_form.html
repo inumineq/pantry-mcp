@@ -1,0 +1,71 @@
+{# Formularen til én vare. Bruges af "Tilføj" og "Pak en levering ud".
+   Forventer: action, form, zones, submit_label. Valgfrit: varer (id'er fra forløbet), error, candidates. #}
+{% from "_macros.html" import stepper %}
+{% if error %}<p class="banner error" role="alert">{{ error }}</p>{% endif %}
+{% if candidates %}
+<div class="choices stacked">
+  {% for c in candidates %}
+  <form method="post" action="{{ action }}">
+    {% for key in ('quantity', 'unit', 'location', 'best_before', 'category', 'ean') %}
+    <input type="hidden" name="{{ key }}" value="{{ form[key] if form[key] is not none else '' }}">
+    {% endfor %}
+    {% if varer is defined %}<input type="hidden" name="varer" value="{{ varer }}">{% endif %}
+    <button name="name" value="{{ c.name }}" class="wide">{{ c.name }}{% if c.brand %} <small>{{ c.brand }}</small>{% endif %}</button>
+  </form>
+  {% endfor %}
+</div>
+{% endif %}
+
+<form id="add-form" class="form" method="post" action="{{ action }}" autocomplete="off" data-scan-form>
+  {% if varer is defined %}<input type="hidden" name="varer" value="{{ varer }}">{% endif %}
+  <button type="button" class="scan-start" data-scan-start>
+    <span class="scan-glyph">{{ icon("barcode", 28) }}</span>
+    <span class="grow"><b>Scan stregkode</b><small data-scan-result role="status">Kameraet finder varen for dig.</small></span>
+    {{ icon("next", 18) }}
+  </button>
+
+  <label>Vare
+    <input name="name" value="{{ form.name or '' }}" list="product-options" required
+           placeholder="Fx Letmælk" autocapitalize="sentences" enterkeyhint="next"
+           hx-get="/app/produkter" hx-trigger="input changed delay:250ms" hx-target="#product-options"
+           hx-swap="innerHTML">
+  </label>
+  <datalist id="product-options"></datalist>
+
+  <div class="pair">
+    <label>Mængde
+      {{ stepper("quantity", form.quantity or '1', required=true) }}
+    </label>
+    <label>Enhed
+      <input name="unit" value="{{ form.unit or 'stk' }}" list="unit-options" autocapitalize="none">
+    </label>
+  </div>
+  <datalist id="unit-options">{% for u in units %}<option value="{{ u }}">{% endfor %}</datalist>
+
+  <fieldset class="zone-picker">
+    <legend>Zone</legend>
+    <div class="segments">
+      {% for z in zones %}
+      <label><input type="radio" name="location" value="{{ z.id }}" required
+        {% if form.location == z.id or (not form.location and loop.first) %}checked{% endif %}><span>{{ z.name }}</span></label>
+      {% endfor %}
+    </div>
+  </fieldset>
+
+  <details {% if form.best_before or form.category %}open{% endif %}>
+    <summary>Holdbarhed og kategori</summary>
+    <div class="pair">
+      <label>Bedst før
+        <input type="date" name="best_before" value="{{ form.best_before or '' }}">
+      </label>
+      <label>Kategori
+        <input name="category" value="{{ form.category or '' }}" placeholder="Fx Mejeri">
+      </label>
+    </div>
+    <p class="hint">Uden dato regner Pantry med varens normale holdbarhed.</p>
+  </details>
+  <input type="hidden" name="ean" value="{{ form.ean or '' }}">
+  <p class="ean-chip mono" data-ean-chip {% if not form.ean %}hidden{% endif %}>EAN <span data-ean-text>{{ form.ean or '' }}</span></p>
+
+  <button class="primary wide">{{ submit_label }}</button>
+</form>

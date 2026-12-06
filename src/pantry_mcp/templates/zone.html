@@ -1,14 +1,24 @@
 {% extends "base.html" %}
+{% from "_macros.html" import empty %}
 {% block title %}{{ zone.name }}{% endblock %}
-{% block header %}<a class="back" href="/app/" aria-label="Til oversigten">‹</a><h1>{{ zone.name }}</h1><a class="button small" href="/app/tilfoej?zone={{ zone.id }}">Tilføj</a>{% endblock %}
+{% block header %}
+<a class="square" href="/app/" aria-label="Til lageret">{{ icon("back") }}</a>
+<h1>{{ zone.name }}</h1>
+<span class="top-count mono">{{ count }}</span>
+<a class="button small" href="/app/tilfoej?zone={{ zone.id }}">{{ icon("plus", 18) }}Tilføj</a>
+{% endblock %}
 {% block main %}
 {% if not groups %}
-<section class="card"><p class="muted">{{ zone.name }} er tom.</p></section>
+{% call empty("empty", zone.name ~ " er tom.", "Scan en vare, eller skriv den ind.") %}
+<a class="button primary" href="/app/tilfoej?zone={{ zone.id }}">Tilføj vare</a>
+{% endcall %}
 {% endif %}
 {% for category, items in groups %}
 <section class="group">
   <h2>{{ category }}</h2>
-  {% for item in items %}{% include "_item.html" %}{% endfor %}
+  <div class="items">
+    {% for item in items %}{% include "_item.html" %}{% endfor %}
+  </div>
 </section>
 {% endfor %}
 {% endblock %}

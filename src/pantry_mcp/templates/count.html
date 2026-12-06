@@ -1,23 +1,29 @@
 {% extends "base.html" %}
+{% from "_macros.html" import zone_tile, stepper, progress %}
 {% block title %}Optælling{% endblock %}
+{% block header %}
+{% if zone is none %}{{ super() }}{% else %}
+<a class="square" href="/app/optaelling" aria-label="Til alle zoner">{{ icon("back") }}</a>
+<h1>{{ zone.name }}</h1>
+{% if item %}<span class="top-count mono">{{ position }} af {{ total }}</span>{% endif %}
+{% endif %}
+{% endblock %}
 {% block main %}
 {% if zone is none %}
 <h1>Optælling</h1>
-<p class="muted">Gå zonen igennem én vare ad gangen, og svar på, om den stadig er der.</p>
-<section class="zones">
-  {% for z in zones %}
-  <a class="card zone" href="/app/optaelling/{{ z.id }}">
-    <span class="zone-name">{{ z.name }}</span>
-    <span class="zone-count">{{ z['items'] }} <small>{{ 'vare' if z['items'] == 1 else 'varer' }}</small></span>
-  </a>
-  {% endfor %}
-</section>
+<p class="lede">Vælg en zone, og gå den igennem én vare ad gangen. Du svarer bare, om varen stadig er der.</p>
+<div class="zones">
+  {% for z in zones %}{{ zone_tile(z, "/app/optaelling/" ~ z.id) }}{% endfor %}
+</div>
+
 {% elif item %}
-<h1>{{ zone.name }} <small class="muted">{{ position }} af {{ total }}</small></h1>
+{{ progress(position - 1, total, "Talte varer") }}
 {% set f = freshness(item) %}
-<article class="card question state-{{ f.state }}">
-  <p class="question-text">Er der stadig <strong>{{ item.quantity|num }} {{ item.unit }} {{ item.product }}</strong>?</p>
-  <p class="label">{{ f.label }}{% if item.label_code %} · {{ item.label_code }}{% endif %}</p>
+<article class="question count-card state-{{ f.state }}">
+  <p class="question-step">Er der stadig</p>
+  <p class="count-amount mono">{{ item.quantity|num }} {{ item.unit }}</p>
+  <h2 class="count-name">{{ item.product }}?</h2>
+  <p class="when"><span class="swatch" aria-hidden="true"></span>{{ f.label }}{% if item.label_code %} · <span class="mono">{{ item.label_code }}</span>{% endif %}</p>
   <form method="post" action="/app/optaelling/{{ zone.id }}/{{ item.id }}">
     <input type="hidden" name="done" value="{{ done }}">
     <div class="pair">
@@ -28,19 +34,24 @@
   <form class="inline" method="post" action="/app/optaelling/{{ zone.id }}/{{ item.id }}">
     <input type="hidden" name="done" value="{{ done }}">
     <input type="hidden" name="answer" value="maengde">
-    <label>Anden mængde
-      <input name="quantity" inputmode="decimal" required placeholder="{{ item.quantity|num }}">
+    <label>Anden mængde{% if item.unit %} ({{ item.unit }}){% endif %}
+      {{ stepper("quantity", placeholder=item.quantity|num, required=true) }}
     </label>
     <button>Gem</button>
   </form>
-  <a class="button wide" href="/app/optaelling/{{ zone.id }}?done={{ (done ~ ',' if done else '') ~ item.id }}">Spring over</a>
+  <a class="button wide quiet-button" href="/app/optaelling/{{ zone.id }}?done={{ (done ~ ',' if done else '') ~ item.id }}">Spring over</a>
 </article>
+
 {% else %}
-<h1>{{ zone.name }}</h1>
-<section class="card">
-  <p>{{ zone.name }} er gennemgået.</p>
+{{ progress(1, 1, "Talte varer") }}
+<section class="flow-end">
+  {% include "art/done.svg" %}
+  <h2>{{ zone.name }} er gennemgået.</h2>
+  {% if total %}<p class="muted">{{ total }} {{ 'vare' if total == 1 else 'varer' }} ligger her nu.</p>{% else %}<p class="muted">Zonen er tom.</p>{% endif %}
+</section>
+<div class="stack">
   {% if next_zone %}<a class="button primary wide" href="/app/optaelling/{{ next_zone.id }}">Videre til {{ next_zone.name }}</a>{% endif %}
   <a class="button wide" href="/app/optaelling">Alle zoner</a>
-</section>
+</div>
 {% endif %}
 {% endblock %}
