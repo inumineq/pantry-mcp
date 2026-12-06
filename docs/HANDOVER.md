@@ -206,7 +206,12 @@ Ejer: `tools/resources.py`, `plugin/**`, `tests/test_resources.py`.
   (valgfrit) HandleMCP/BankMCP. Skillen tjekker, hvilke tools der findes, og springer resten
   over. Ingen tekst må antage, at HandleMCP eller BankMCP er installeret.
 
-## Fase 3 (senere): dashboard, OAuth 2.1, stregkode. Planlægges, når fase 2 er merget.
+## Fase 3: Pantry-appen, OAuth 2.1, stregkode.
+
+Navngivning: brugerfladen hedder "Pantry-appen" (en webapp på egen server, kan lægges på
+hjemmeskærmen), ikke "dashboard". Sti `/app/`, env `PANTRY_APP_AUTH`, modul `webapp.py`.
+
+## (Historisk overskrift) Planlægges, når fase 2 er merget.
 
 ## Til sidst: projektsite på pantrymcp.dk
 
