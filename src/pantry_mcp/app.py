@@ -1,8 +1,10 @@
 """HTTP-transport: FastAPI-app med MCP Streamable HTTP på `/mcp`, `/healthz` og `/api/v1/`.
 
 Adgang: Alt undtagen `/healthz` kræver `Authorization: Bearer $PANTRY_TOKEN`, når et token er sat.
-Uden token må serveren kun lytte på 127.0.0.1, og så afvises requests, hvis Host-headeren ikke
-er localhost (beskyttelse mod DNS rebinding).
+Med OAuth (`PANTRY_OAUTH_PASSWORD` + `PANTRY_PUBLIC_URL`, se `auth.py`) accepteres også et
+OAuth-adgangstoken, og OAuth-endpoints og `/.well-known/*` er åbne. Uden token og OAuth må
+serveren kun lytte på 127.0.0.1, og så afvises requests, hvis Host-headeren ikke er localhost
+(beskyttelse mod DNS rebinding).
 
 Databasen: Der er én SQLite-forbindelse, og SDK'et kører synkrone tools i worker-tråde. To
 tråde på samme forbindelse kan blande transaktioner sammen (en `BEGIN` midt i en andens
@@ -19,6 +21,7 @@ import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any, TextIO
+from urllib.parse import urlsplit
 
 import anyio
 import uvicorn
@@ -28,6 +31,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from pantry_mcp.auth import PantryOAuthProvider, build_oauth
 from pantry_mcp.config import Settings
 from pantry_mcp.server import build_server
 
@@ -47,7 +51,15 @@ class UnsafeConfig(ValueError):
 
 
 def check_settings(settings: Settings) -> None:
-    if settings.token is None and settings.host != LOOPBACK:
+    if (settings.oauth_password is None) != (settings.public_url is None):
+        raise UnsafeConfig("OAuth kræver både PANTRY_OAUTH_PASSWORD og PANTRY_PUBLIC_URL. Sæt begge eller ingen.")
+    if settings.public_url is not None:
+        url = urlsplit(settings.public_url)
+        if url.scheme != "https" and not (url.scheme == "http" and url.hostname in ("localhost", LOOPBACK)):
+            raise UnsafeConfig(f"PANTRY_PUBLIC_URL skal bruge https, fx https://pantry.<tailnet>.ts.net, ikke {url.scheme}://.")
+        if url.path not in ("", "/") or url.query or url.fragment:
+            raise UnsafeConfig("PANTRY_PUBLIC_URL må kun være scheme og host, fx https://pantry.<tailnet>.ts.net.")
+    if settings.token is None and not settings.oauth_enabled and settings.host != LOOPBACK:
         raise UnsafeConfig(
             f"PANTRY_TOKEN er ikke sat, og PANTRY_HOST er {settings.host!r}. Uden token må serveren "
             f"kun lytte på {LOOPBACK}. Sæt PANTRY_TOKEN eller PANTRY_HOST={LOOPBACK}."
@@ -122,28 +134,34 @@ def _hostname(host: str) -> str:
 class AccessGuard:
     """Ren ASGI-middleware (ingen buffering, så SSE-streams virker)."""
 
-    def __init__(self, app: ASGIApp, token: str | None) -> None:
+    def __init__(self, app: ASGIApp, token: str | None, oauth: PantryOAuthProvider | None = None) -> None:
         self.app = app
         self.token = token.encode() if token else None
+        self.oauth = oauth
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] != "http" or scope["path"] in OPEN_PATHS:
+        path = scope.get("path", "")
+        if scope["type"] != "http" or path in OPEN_PATHS or (self.oauth is not None and self.oauth.is_open(path)):
             await self.app(scope, receive, send)
             return
-        if self.token is not None:
-            if not self._authorized(_header(scope, b"authorization")):
-                await _reject(send, 401, "unauthorized", {"www-authenticate": "Bearer"})
+        if self.token is not None or self.oauth is not None:
+            if not await self._authorized(_header(scope, b"authorization")):
+                challenge = self.oauth.www_authenticate if self.oauth is not None else "Bearer"
+                await _reject(send, 401, "unauthorized", {"www-authenticate": challenge})
                 return
         elif not self._local(scope):
             await _reject(send, 403, "forbidden")
             return
         await self.app(scope, receive, send)
 
-    def _authorized(self, header: str | None) -> bool:
-        assert self.token is not None
+    async def _authorized(self, header: str | None) -> bool:
         scheme, _, supplied = (header or "").partition(" ")
-        ok_scheme = scheme.lower() == "bearer"
-        return hmac.compare_digest(supplied.strip().encode(), self.token) and ok_scheme
+        supplied = supplied.strip()
+        if scheme.lower() != "bearer" or not supplied:
+            return False
+        if self.token is not None and hmac.compare_digest(supplied.encode(), self.token):
+            return True
+        return self.oauth is not None and await self.oauth.verify(supplied)
 
     @staticmethod
     def _local(scope: Scope) -> bool:
@@ -206,6 +224,7 @@ def create_app(settings: Settings) -> FastAPI:
     server, ctx = build_server(settings)
     db_lock = anyio.Lock()
     serialize_db_access(server, db_lock)
+    oauth = build_oauth(settings, ctx.conn, db_lock)
     # Host/Origin-tjekket ligger i AccessGuard (kun relevant uden token); SDK'ets egen
     # variant ville afvise Host-headeren fra en reverse proxy som Tailscale Serve.
     mcp_app = server.streamable_http_app(
@@ -216,7 +235,7 @@ def create_app(settings: Settings) -> FastAPI:
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         async with server.session_manager.run():
-            log.info("started", extra={"fields": {"auth": settings.token is not None}})
+            log.info("started", extra={"fields": {"auth": settings.token is not None, "oauth": oauth is not None}})
             try:
                 yield
             finally:
@@ -234,8 +253,10 @@ def create_app(settings: Settings) -> FastAPI:
         return {"status": "ok", "schema_version": version}
 
     app.include_router(api_router)
+    if oauth is not None:
+        app.router.routes.extend(oauth.routes())
     app.mount("/", mcp_app)  # Sidst: FastAPI-ruterne vinder; MCP-appen ejer `/mcp`.
-    app.add_middleware(AccessGuard, token=settings.token)
+    app.add_middleware(AccessGuard, token=settings.token, oauth=oauth)
     app.add_middleware(RequestLog)
     return app
 

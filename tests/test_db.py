@@ -15,7 +15,9 @@ def test_migrations_create_schema_and_seed(conn):
 
 
 def test_migrate_is_idempotent(conn):
-    assert migrate(conn) == migrate(conn) == 1
+    version = migrate(conn)
+    assert version >= 1
+    assert migrate(conn) == version
     assert conn.execute("SELECT COUNT(*) FROM locations").fetchone()[0] == 4
 
 
