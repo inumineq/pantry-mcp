@@ -3,14 +3,18 @@
 Pantry er et program, du selv kører. Der er ingen fælles tjeneste og ingen konto. Dine data ligger
 i én SQLite-fil hos dig.
 
-Vælg en af fire veje:
+Vælg den vej, der passer dig. Ingen af dem er påkrævet, og du kan skifte senere: data ligger i
+samme database.
 
 | Vej | Til hvem | Adgang fra |
 | --- | --- | --- |
 | [A. Lokalt over stdio](#a-lokalt-over-stdio) | Én person, én computer | Claude Desktop og Claude Code på samme maskine |
 | [B. Docker Compose](#b-docker-compose-på-en-hjemmeserver) | Husstanden, en maskine der altid er tændt | Samme maskine, eller videre via C eller D |
-| [C. Med Tailscale](#c-med-tailscale) | Adgang fra telefon og andre enheder uden åbne porte (anbefalet) | Enheder på dit tailnet |
-| [D. Bag egen reverse proxy](#d-bag-egen-reverse-proxy-med-https) | Dig, der allerede har et domæne og en proxy | Internettet via HTTPS, også claude.ai med OAuth |
+| [C. Med Tailscale](#c-med-tailscale) | Adgang fra telefon og andre enheder uden åbne porte | Enheder på dit tailnet |
+| [D. Bag egen reverse proxy](#d-bag-egen-reverse-proxy-med-https) | Dig, der allerede har et domæne og en proxy | Internettet via HTTPS |
+
+Vil du bruge Pantry fra claude.ai eller Claude-mobilappen, så kombinér B med C (Funnel) eller D,
+og følg [claude-ai.md](claude-ai.md). Pantry-appen til telefonen er beskrevet i [app.md](app.md).
 
 Alle env-variabler står i [configuration.md](configuration.md).
 
@@ -95,57 +99,18 @@ Har du klonet repoet, så kør i stedet `docker compose -f deploy/compose.yaml u
 ## C. Med Tailscale
 
 [Tailscale](https://tailscale.com) giver dine egne enheder adgang via HTTPS uden at åbne porte i
-routeren. Pantry kører med en Tailscale-sidecar og får adressen
-`https://<TS_HOSTNAME>.<dit-tailnet>.ts.net`.
+routeren. Pantry kører med en Tailscale-sidecar (`compose.tailscale.yaml`) eller bag Tailscale på
+værten, og får adressen `https://pantry.<dit-tailnet>.ts.net`.
 
-Forberedelse i Tailscale-admin:
-
-1. Slå MagicDNS og HTTPS-certifikater til (DNS-siden).
-2. Lav en auth-nøgle (Settings → Keys).
-
-```bash
-mkdir pantry && cd pantry
-base=https://raw.githubusercontent.com/inumineq/pantry-mcp/master/deploy
-curl -fsSLO $base/compose.tailscale.yaml
-curl -fsSLO $base/serve.json
-curl -fsSL  $base/.env.example -o .env
-```
-
-Sæt `PANTRY_TOKEN` og `TS_AUTHKEY` i `.env` (og evt. `TS_HOSTNAME`, standard `pantry`). Start:
-
-```bash
-docker compose -f compose.tailscale.yaml up -d
-```
-
-Fra en enhed på dit tailnet:
-
-```bash
-curl https://pantry.<dit-tailnet>.ts.net/healthz
-claude mcp add --scope user --transport http pantry https://pantry.<dit-tailnet>.ts.net/mcp \
-  --header "Authorization: Bearer <PANTRY_TOKEN>"
-```
-
-Telefonen skal have Tailscale-appen og være logget ind på samme tailnet; så når den dashboardet
-i browseren. Claude-mobilappen forbinder via Anthropics servere og kræver derfor Funnel og OAuth
-(se nedenfor). `serve.json` slår Funnel fra, så serveren ikke kan nås fra internettet.
-
-**Offentligt via Funnel** (kun hvis du vil bruge claude.ai, se
-[afvejningen](#claudeai-og-claude-desktop-oauth)): tillad Funnel i tailnettets policy, og sæt i
-`.env`:
-
-```bash
-TS_SERVE_FILE=serve.funnel.json
-PANTRY_PUBLIC_URL=https://pantry.<dit-tailnet>.ts.net
-PANTRY_OAUTH_PASSWORD=<lang adgangskode>
-```
-
-Hent `serve.funnel.json` fra samme mappe i repoet, og kør
-`docker compose -f compose.tailscale.yaml up -d` igen.
+Hele vejledningen, med auth-nøgle, tags, policy, telefonen og Claude-klienterne, står i
+[tailscale.md](tailscale.md).
 
 ## D. Bag egen reverse proxy med HTTPS
 
 Kør B, og lad din proxy terminere HTTPS og sende videre til `127.0.0.1:8000`. Behold
-`PANTRY_BIND=127.0.0.1`, når proxyen kører på samme maskine. Tokenet kræves stadig.
+`PANTRY_BIND=127.0.0.1`, når proxyen kører på samme maskine. Tokenet kræves stadig. Fra Claude
+Code og Claude Desktop forbinder du som i [tailscale.md](tailscale.md#claude-desktop-og-claude-code-via-tailnettet),
+blot med din egen adresse.
 
 **Caddy** (henter selv certifikat):
 
@@ -176,45 +141,12 @@ server {
 
 Erstat `pantry.example.com` med dit eget domæne.
 
-## claude.ai og Claude Desktop (OAuth)
+## claude.ai og mobilappen (OAuth)
 
-Claude Code kan sende `Authorization`-headeren direkte (se ovenfor). Connectors i claude.ai,
-Claude Desktop og mobilappen kan ikke; de logger ind med OAuth. Slå det til i `.env`:
-
-```bash
-PANTRY_PUBLIC_URL=https://pantry.example.com     # din adresse, kun https://host
-PANTRY_OAUTH_PASSWORD=<lang adgangskode>
-```
-
-Genstart med `docker compose up -d`. Tilføj derefter en custom connector i Claude med URL'en
-`https://pantry.example.com/mcp`. Claude åbner Pantrys login-side, hvor du skriver adgangskoden.
-`PANTRY_TOKEN` virker stadig til Claude Code og scripts.
-
-**Afvejningen.** claude.ai forbinder fra Anthropics servere, ikke fra din telefon eller computer.
-Serveren skal derfor kunne nås fra internettet: med Tailscale Funnel (C) eller bag din egen
-reverse proxy (D). Det betyder:
-
-- Login-siden og `/mcp` er synlige for alle, der kender adressen. Adgangskoden og tokens er det
-  eneste, der beskytter dit lager. Brug en lang, unik adgangskode. Gentagne forkerte forsøg
-  spærrer login midlertidigt.
-- Indholdet af dit lager passerer Anthropics servere, når du bruger Pantry fra claude.ai. Det
-  gør det også over stdio og Tailscale, når Claude læser svarene, men så er selve serveren ikke
-  offentlig.
-- Vil du holde serveren privat, så brug stdio (A) eller Tailscale Serve (C uden Funnel) med
-  Claude Code, eller Claude Desktop gennem broen [mcp-remote](https://www.npmjs.com/package/mcp-remote)
-  (kræver Node.js), som kører på din egen maskine:
-
-```json
-{
-  "mcpServers": {
-    "pantry": {
-      "command": "npx",
-      "args": ["-y", "mcp-remote", "https://pantry.<dit-tailnet>.ts.net/mcp",
-               "--header", "Authorization: Bearer <PANTRY_TOKEN>"]
-    }
-  }
-}
-```
+Connectors i claude.ai, Claude Desktop og mobilappen logger ind med OAuth og forbinder fra
+Anthropics servere. Serveren skal derfor kunne nås fra internettet (C med Funnel eller D).
+Opsætning, afvejningen om privatliv, fejlfinding og tilbagekaldelse står i
+[claude-ai.md](claude-ai.md).
 
 ## Backup
 
