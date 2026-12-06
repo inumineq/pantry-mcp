@@ -1,0 +1,4 @@
+Vendorerede biblioteker (ingen CDN). Opdatér ved at hente den nye version fra npm og erstatte filen.
+
+htmx.min.js   htmx.org 2.0.11, dist/htmx.min.js          licens: 0BSD (htmx.LICENSE.txt)
+zxing.min.js  @zxing/library 0.23.0, umd/index.min.js    licens: Apache-2.0 (zxing.LICENSE.txt)

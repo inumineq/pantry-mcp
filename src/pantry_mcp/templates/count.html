@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}Optælling{% endblock %}
+{% block main %}
+{% if zone is none %}
+<h1>Optælling</h1>
+<p class="muted">Gå zonen igennem én vare ad gangen, og svar på, om den stadig er der.</p>
+<section class="zones">
+  {% for z in zones %}
+  <a class="card zone" href="/dashboard/optaelling/{{ z.id }}">
+    <span class="zone-name">{{ z.name }}</span>
+    <span class="zone-count">{{ z['items'] }} <small>{{ 'vare' if z['items'] == 1 else 'varer' }}</small></span>
+  </a>
+  {% endfor %}
+</section>
+{% elif item %}
+<h1>{{ zone.name }} <small class="muted">{{ position }} af {{ total }}</small></h1>
+{% set f = freshness(item) %}
+<article class="card question state-{{ f.state }}">
+  <p class="question-text">Er der stadig <strong>{{ item.quantity|num }} {{ item.unit }} {{ item.product }}</strong>?</p>
+  <p class="label">{{ f.label }}{% if item.label_code %} · {{ item.label_code }}{% endif %}</p>
+  <form method="post" action="/dashboard/optaelling/{{ zone.id }}/{{ item.id }}">
+    <input type="hidden" name="done" value="{{ done }}">
+    <div class="pair">
+      <button class="primary" name="answer" value="ja">Ja</button>
+      <button name="answer" value="nej">Nej, væk</button>
+    </div>
+  </form>
+  <form class="inline" method="post" action="/dashboard/optaelling/{{ zone.id }}/{{ item.id }}">
+    <input type="hidden" name="done" value="{{ done }}">
+    <input type="hidden" name="answer" value="maengde">
+    <label>Anden mængde
+      <input name="quantity" inputmode="decimal" required placeholder="{{ item.quantity|num }}">
+    </label>
+    <button>Gem</button>
+  </form>
+  <a class="button wide" href="/dashboard/optaelling/{{ zone.id }}?done={{ (done ~ ',' if done else '') ~ item.id }}">Spring over</a>
+</article>
+{% else %}
+<h1>{{ zone.name }}</h1>
+<section class="card">
+  <p>{{ zone.name }} er gennemgået.</p>
+  {% if next_zone %}<a class="button primary wide" href="/dashboard/optaelling/{{ next_zone.id }}">Videre til {{ next_zone.name }}</a>{% endif %}
+  <a class="button wide" href="/dashboard/optaelling">Alle zoner</a>
+</section>
+{% endif %}
+{% endblock %}

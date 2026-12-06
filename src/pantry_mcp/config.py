@@ -17,6 +17,9 @@ class Settings:
     off_lookup: bool
     host: str
     port: int
+    # Dashboardets adgang: "token" (samme bearer som API'et eller en login-cookie) eller "none"
+    # (åbent; kun tilladt bag en proxy på 127.0.0.1, fx Tailscale Serve).
+    dashboard_auth: str = "token"
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -26,4 +29,5 @@ class Settings:
             off_lookup=os.environ.get("OFF_LOOKUP", "true").lower() not in ("0", "false", "no"),
             host=os.environ.get("PANTRY_HOST", "0.0.0.0"),
             port=int(os.environ.get("PANTRY_PORT", "8000")),
+            dashboard_auth=os.environ.get("PANTRY_DASHBOARD_AUTH", "token").strip().lower() or "token",
         )

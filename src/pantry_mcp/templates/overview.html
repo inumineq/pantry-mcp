@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}Oversigt{% endblock %}
+{% block head %}{% if kiosk %}<meta http-equiv="refresh" content="300">{% endif %}{% endblock %}
+{% block main %}
+<h1 class="visually-hidden">Oversigt</h1>
+
+<section class="card">
+  <h2>Brug snart</h2>
+  {% if soon %}
+  <ul class="list">
+    {% for item in soon %}{% set f = freshness(item) %}
+    <li class="row state-{{ f.state }}">
+      <span class="dot" aria-hidden="true"></span>
+      <span class="grow"><strong>{{ item.product }}</strong><br><small>{{ item.location }} · {{ item.quantity|num }} {{ item.unit }}</small></span>
+      <small class="label">{{ f.label }}</small>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="muted">Intet udløber de næste dage.</p>
+  {% endif %}
+</section>
+
+<section aria-label="Zoner" class="zones">
+  {% for z in zones %}
+  <a class="card zone" href="/dashboard/zone/{{ z.id }}">
+    <span class="zone-name">{{ z.name }}</span>
+    <span class="zone-count">{{ z['items'] }} <small>{{ 'vare' if z['items'] == 1 else 'varer' }}</small></span>
+  </a>
+  {% endfor %}
+</section>
+
+<section class="card">
+  {% if shortage %}
+  <a class="row link" href="/dashboard/indkoeb"><span class="grow">{{ shortage }} {{ 'vare' if shortage == 1 else 'varer' }} under baseline</span><span aria-hidden="true">›</span></a>
+  {% else %}
+  <p class="muted">Ingen varer under baseline.</p>
+  {% endif %}
+  <a class="row link" href="/dashboard/historik"><span class="grow">Historik og madspild</span><span aria-hidden="true">›</span></a>
+</section>
+{% endblock %}

@@ -1,0 +1,411 @@
+import dataclasses
+from datetime import timedelta
+
+import pytest
+from fastapi.testclient import TestClient
+
+from pantry_mcp import clock, dashboard
+from pantry_mcp.app import UnsafeConfig, check_settings, create_app
+from pantry_mcp.services import baseline, meals, stock
+
+BASE = "http://127.0.0.1:8000"
+AUTH = {"Authorization": "Bearer test-token"}
+SAME = {**AUTH, "Origin": BASE}
+
+
+@pytest.fixture
+def make_client(settings, frozen_now):
+    """`make_client(**overrides)` giver en TestClient med kørende lifespan mod en app med de indstillinger."""
+    clients = []
+
+    def make(**overrides) -> TestClient:
+        client = TestClient(create_app(dataclasses.replace(settings, **overrides)), base_url=BASE)
+        client.__enter__()
+        clients.append(client)
+        return client
+
+    yield make
+    for c in clients:
+        c.__exit__(None, None, None)
+
+
+@pytest.fixture
+def client(make_client):
+    return make_client()
+
+
+def conn_of(client):
+    return client.app.state.conn
+
+
+def fill(conn):
+    """Et lille lager: bolognese i fryseren, mælk i køleskabet, en baseline og en spist ret i går."""
+    today = clock.today()
+    added = stock.add_stock(conn, [
+        {"name": "Bolognese", "quantity": 6, "unit": "portion", "location": "Fryser", "category": "Færdigretter",
+         "label": True},
+        {"name": "Letmælk", "quantity": 1, "unit": "l", "location": "Køleskab", "category": "Mejeri",
+         "best_before": (today + timedelta(days=1)).isoformat()},
+        {"name": "Yoghurt", "quantity": 1, "location": "Køleskab", "category": "Mejeri",
+         "best_before": (today - timedelta(days=2)).isoformat()},
+        {"name": "Hakkede tomater", "quantity": 2, "unit": "dåse", "location": "Skab", "category": "Kolonial"},
+    ], source="mcp")["items"]
+    baseline.manage_baseline(conn, "add", name="Hakkede tomater", min_quantity=4, unit="dåse")
+    meals.register_meal_plan(conn, "Uge", [{"date": (today - timedelta(days=1)).isoformat(), "name": "Pasta",
+                                            "ingredients": [{"name": "Letmælk", "quantity": 0.5, "unit": "l"}]}])
+    return {i["product"]: i for i in added}
+
+
+def events(conn, item_id):
+    return conn.execute("SELECT type, delta, source, reason FROM stock_events WHERE stock_item_id = ? ORDER BY id",
+                        (item_id,)).fetchall()
+
+
+VIEWS = ["/dashboard/", "/dashboard/zone/2", "/dashboard/tilfoej", "/dashboard/indkoeb", "/dashboard/bekraeft",
+         "/dashboard/optaelling", "/dashboard/optaelling/2", "/dashboard/historik"]
+
+
+@pytest.mark.parametrize("path", VIEWS)
+def test_every_view_renders_with_an_empty_store(client, path):
+    resp = client.get(path, headers=AUTH)
+    assert resp.status_code == 200
+    assert "<html lang=\"da\">" in resp.text
+    assert resp.headers["x-frame-options"] == "DENY"
+
+
+@pytest.mark.parametrize("path", VIEWS)
+def test_every_view_renders_with_a_filled_store(client, path):
+    fill(conn_of(client))
+    resp = client.get(path, headers=AUTH)
+    assert resp.status_code == 200
+    assert "Fejl" not in resp.text
+
+
+def test_overview_shows_zone_counts_use_soon_and_shortage(client):
+    fill(conn_of(client))
+    text = client.get("/dashboard/", headers=AUTH).text
+    assert text.index("Brug snart") < text.index("Fryser")
+    assert "Yoghurt" in text and "Letmælk" in text  # udløbet og under 3 dage
+    assert "Bolognese" not in text.split("Zoner")[0]
+    assert "1 vare under baseline" in text
+
+
+def test_zone_groups_by_category_with_colour_codes(client):
+    fill(conn_of(client))
+    text = client.get("/dashboard/zone/1", headers=AUTH).text
+    assert "<h2>Mejeri</h2>" in text
+    assert "state-soon" in text and "Udløber i morgen" in text
+    assert "state-expired" in text
+
+
+@pytest.mark.parametrize("item,expected", [
+    ({"days_left": -1, "best_before": "2026-12-06", "best_before_estimated": False, "unconfirmed": True}, "expired"),
+    ({"days_left": 2, "best_before": "2026-12-09", "best_before_estimated": True, "unconfirmed": False}, "soon"),
+    ({"days_left": 3, "best_before": "2026-12-10", "best_before_estimated": False, "unconfirmed": True},
+     "unconfirmed"),
+    ({"days_left": None, "best_before": None, "best_before_estimated": False, "unconfirmed": False}, "ok"),
+])
+def test_freshness_colours(item, expected):
+    item = {"last_confirmed_at": "2026-09-01T12:00:00+02:00", **item}
+    assert dashboard.freshness(item)["state"] == expected
+
+
+# --- acceptkriteriet: se fryseren og marker en vare som brugt ----------------------------------
+
+
+def test_used_on_a_freezer_item_draws_it_and_logs_source_dashboard(client):
+    items = fill(conn_of(client))
+    bolognese = items["Bolognese"]
+    page = client.get("/dashboard/zone/2", headers=AUTH).text
+    assert "Bolognese" in page and "6 portion" in page
+
+    resp = client.post(f"/dashboard/vare/{bolognese['id']}/brugt", headers={**SAME, "HX-Request": "true"})
+    assert resp.status_code == 200
+    assert "Markeret som brugt" in resp.text
+
+    conn = conn_of(client)
+    after = stock.stock_view(conn, bolognese["id"])
+    assert (after["quantity"], after["status"]) == (0.0, "consumed")
+    last = events(conn, bolognese["id"])[-1]
+    assert (last["type"], last["delta"], last["source"]) == ("consumed", -6.0, "dashboard")
+    assert stock.replay_quantity(conn, bolognese["id"]) == 0.0
+    assert "Bolognese" not in client.get("/dashboard/zone/2", headers=AUTH).text
+
+
+def test_actions_without_htmx_redirect_back_to_the_zone(client):
+    items = fill(conn_of(client))
+    resp = client.post(f"/dashboard/vare/{items['Bolognese']['id']}/halvt", headers=SAME, follow_redirects=False)
+    assert resp.status_code == 303
+    assert resp.headers["location"] == "/dashboard/zone/2"
+    assert stock.stock_view(conn_of(client), items["Bolognese"]["id"])["quantity"] == 3.0
+
+
+def test_move_and_discard_use_source_dashboard(client):
+    items = fill(conn_of(client))
+    conn = conn_of(client)
+    milk, yoghurt = items["Letmælk"]["id"], items["Yoghurt"]["id"]
+    resp = client.post(f"/dashboard/vare/{milk}/flyt", data={"to_location": "2"},
+                       headers={**SAME, "HX-Request": "true"})
+    assert "Flyttet til Fryser" in resp.text
+    assert stock.stock_view(conn, milk)["location"] == "Fryser"
+    client.post(f"/dashboard/vare/{yoghurt}/kasser", data={"reason": "Udløbet"}, headers=SAME)
+    assert stock.stock_view(conn, yoghurt)["status"] == "discarded"
+    assert events(conn, milk)[-1]["source"] == "dashboard"
+    assert (events(conn, yoghurt)[-1]["source"], events(conn, yoghurt)[-1]["reason"]) == ("dashboard", "Udløbet")
+
+
+def test_failed_action_shows_the_error_on_the_card(client):
+    items = fill(conn_of(client))
+    resp = client.post(f"/dashboard/vare/{items['Bolognese']['id']}/flyt", data={"to_location": "2"},
+                       headers={**SAME, "HX-Request": "true"})
+    assert resp.status_code == 200
+    assert "ligger allerede i Fryser" in resp.text
+
+
+# --- CSRF -------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("headers", [
+    {},
+    {"Origin": "http://evil.example"},
+    {"Origin": "null"},
+    {"Referer": "http://evil.example/side"},
+    {"Origin": "http://127.0.0.1:9999"},
+])
+def test_csrf_rejects_foreign_or_missing_origin(client, headers):
+    items = fill(conn_of(client))
+    item_id = items["Bolognese"]["id"]
+    before = len(events(conn_of(client), item_id))
+    resp = client.post(f"/dashboard/vare/{item_id}/brugt", headers={**AUTH, **headers})
+    assert resp.status_code == 403
+    assert len(events(conn_of(client), item_id)) == before
+    assert stock.stock_view(conn_of(client), item_id)["quantity"] == 6.0
+
+
+def test_csrf_accepts_same_host_referer_and_forwarded_host(client):
+    items = fill(conn_of(client))
+    item_id = items["Bolognese"]["id"]
+    ok = client.post(f"/dashboard/vare/{item_id}/halvt", headers={**AUTH, "Referer": f"{BASE}/dashboard/zone/2"})
+    assert ok.status_code == 200
+    proxied = {**AUTH, "Origin": "https://pantry.example.ts.net", "X-Forwarded-Host": "pantry.example.ts.net"}
+    assert client.post(f"/dashboard/vare/{item_id}/halvt", headers=proxied).status_code == 200
+
+
+# --- adgang -----------------------------------------------------------------------------------
+
+
+def test_token_mode_requires_bearer_or_login_cookie(client):
+    denied = client.get("/dashboard/", follow_redirects=False)
+    assert denied.status_code == 401
+    assert "login" in denied.text.lower()
+    assert client.get("/dashboard/", headers={"Authorization": "Bearer forkert"}).status_code == 401
+    assert client.get("/dashboard/", headers=AUTH).status_code == 200
+
+    assert client.get("/login?token=forkert", follow_redirects=False).status_code == 401
+    assert client.get("/dashboard/").status_code == 401
+
+    resp = client.get("/login?token=test-token", follow_redirects=False)
+    assert resp.status_code == 303
+    assert resp.headers["location"] == "/dashboard/"
+    cookie = resp.cookies[dashboard.COOKIE]
+    assert cookie and "test-token" not in cookie
+    assert "httponly" in resp.headers["set-cookie"].lower()
+    assert "samesite=lax" in resp.headers["set-cookie"].lower()
+    assert client.get("/dashboard/").status_code == 200  # cookien er gemt i klienten
+
+
+def test_cookie_from_another_token_is_refused(client):
+    client.cookies.set(dashboard.COOKIE, dashboard._session_value("et-andet-token"))
+    assert client.get("/dashboard/").status_code == 401
+
+
+def test_none_mode_opens_the_dashboard_but_not_the_api(make_client):
+    client = make_client(dashboard_auth="none")
+    assert client.get("/dashboard/").status_code == 200
+    assert client.get("/dashboard/indkoeb", headers={"Host": "pantry.example.ts.net"}).status_code == 200
+    assert client.post("/api/v1/x").status_code == 401
+    assert client.post("/mcp").status_code == 401
+
+
+def test_without_pantry_token_the_dashboard_is_localhost_only(make_client):
+    client = make_client(token=None)
+    assert client.get("/dashboard/").status_code == 200
+    assert client.get("/dashboard/", headers={"Host": "evil.example"}).status_code == 403
+
+
+@pytest.mark.parametrize("overrides", [
+    {"dashboard_auth": "none", "host": "0.0.0.0"},
+    {"dashboard_auth": "åben"},
+])
+def test_unsafe_dashboard_settings_are_refused(settings, overrides):
+    with pytest.raises(UnsafeConfig, match="PANTRY_DASHBOARD_AUTH"):
+        check_settings(dataclasses.replace(settings, **overrides))
+
+
+def test_default_is_token(monkeypatch):
+    from pantry_mcp.config import Settings
+
+    monkeypatch.delenv("PANTRY_DASHBOARD_AUTH", raising=False)
+    assert Settings.from_env().dashboard_auth == "token"
+    monkeypatch.setenv("PANTRY_DASHBOARD_AUTH", "None")
+    assert Settings.from_env().dashboard_auth == "none"
+
+
+def test_root_redirects_and_static_files_are_served_without_auth(client):
+    assert client.get("/", follow_redirects=False).headers["location"] == "/dashboard/"
+    for path, needle in [("/static/app.css", "--accent"), ("/static/vendor/htmx.min.js", "htmx"),
+                         ("/static/vendor/zxing.min.js", "BrowserMultiFormatReader"),
+                         ("/static/manifest.webmanifest", "/dashboard/")]:
+        resp = client.get(path)
+        assert resp.status_code == 200, path
+        assert needle in resp.text
+    assert client.get("/static/icon-192.png").content.startswith(b"\x89PNG")
+
+
+def test_all_dashboard_routes_are_covered_by_the_guard_bypass(client):
+    paths = [getattr(r, "path", "") for r in client.app.routes]
+    mine = [p for p in paths if p.startswith(dashboard.PREFIX) or p in ("/", "/login", dashboard.STATIC)]
+    assert mine
+    assert all(dashboard.is_dashboard_path(p if p != dashboard.STATIC else p + "/x") for p in mine)
+    assert not dashboard.is_dashboard_path("/mcp")
+    assert not dashboard.is_dashboard_path("/api/v1/x")
+    assert not dashboard.is_dashboard_path("/dashboardx")
+
+
+# --- tilføj -----------------------------------------------------------------------------------
+
+
+def test_add_puts_stock_in_the_chosen_zone_with_source_dashboard(client):
+    resp = client.post("/dashboard/tilfoej", headers=SAME, data={
+        "name": "Rugbrød", "quantity": "1,5", "unit": "stk", "location": "2", "category": "Brød"})
+    assert resp.status_code == 200
+    assert "Lagt i Fryser: 1,5 stk Rugbrød" in resp.text
+    conn = conn_of(client)
+    [item] = stock.list_stock(conn, location="Fryser")
+    assert (item["product"], item["quantity"]) == ("Rugbrød", 1.5)
+    assert events(conn, item["id"])[0]["source"] == "dashboard"
+
+
+def test_add_with_an_ambiguous_name_offers_candidates(client):
+    conn = conn_of(client)
+    stock.add_stock(conn, [{"name": "Letmælk øko", "quantity": 1, "location": "Køleskab"},
+                           {"name": "Letmælk laktosefri", "quantity": 1, "location": "Køleskab"}], source="mcp")
+    resp = client.post("/dashboard/tilfoej", headers=SAME, data={"name": "Letmælk", "quantity": "1",
+                                                                  "location": "1"})
+    assert "passer på flere varer" in resp.text
+    assert 'value="Letmælk øko"' in resp.text and 'value="Letmælk laktosefri"' in resp.text
+
+
+def test_add_rejects_bad_quantity(client):
+    resp = client.post("/dashboard/tilfoej", headers=SAME, data={"name": "Æg", "quantity": "mange",
+                                                                  "location": "1"})
+    assert resp.status_code == 400
+    assert "ikke et tal" in resp.text
+
+
+def test_product_autocomplete_returns_options(client):
+    fill(conn_of(client))
+    resp = client.get("/dashboard/produkter", params={"name": "bolo"}, headers=AUTH)
+    assert '<option value="Bolognese">' in resp.text
+
+
+def test_ean_lookup_is_local_first_and_skips_the_network_when_disabled(client, monkeypatch):
+    conn = conn_of(client)
+    stock.add_stock(conn, [{"name": "Havregryn", "quantity": 1, "location": "Skab", "ean": "5701234567892",
+                            "category": "Kolonial"}], source="mcp")
+
+    def no_network(*args, **kwargs):
+        raise AssertionError("intet netkald, når OFF_LOOKUP=false")
+
+    monkeypatch.setattr("httpx2.Client", no_network)
+    hit = client.get("/dashboard/ean/5701234567892", headers=AUTH).json()
+    assert (hit["found"], hit["name"], hit["source"], hit["location_id"]) == (True, "Havregryn", "local", 3)
+    assert client.get("/dashboard/ean/4000000000001", headers=AUTH).json()["found"] is False
+    assert client.get("/dashboard/ean/abc", headers=AUTH).status_code == 400
+
+
+def test_ean_lookup_falls_back_to_open_food_facts_when_enabled(make_client, monkeypatch):
+    client = make_client(off_lookup=True)
+    calls = []
+
+    def fake_lookup(ean, *, enabled, client=None):
+        calls.append((ean, enabled))
+        return {"name": "Frosne ærter", "brand": "Eksempel", "category": "Frost", "quantity": "450 g",
+                "source": "openfoodfacts"}
+
+    monkeypatch.setattr(dashboard.off, "lookup_ean", fake_lookup)
+    hit = client.get("/dashboard/ean/4000000000001", headers=AUTH).json()
+    assert calls == [("4000000000001", True)]
+    assert (hit["name"], hit["location_id"]) == ("Frosne ærter", 2)  # Frost → fryseren
+
+
+# --- indkøb, bekræft, optælling og historik ------------------------------------------------------
+
+
+def test_shopping_list_has_checkboxes_and_copy_text(client):
+    fill(conn_of(client))
+    text = client.get("/dashboard/indkoeb", headers=AUTH).text
+    assert 'data-line="Hakkede tomater: 2 dåse"' in text
+    assert "Kopiér liste" in text
+
+
+def test_confirm_yes_resolves_the_question(client):
+    fill(conn_of(client))
+    page = client.get("/dashboard/bekraeft", headers=AUTH).text
+    assert "Du lavede pasta i går" in page
+    conn = conn_of(client)
+    aid = conn.execute("SELECT id FROM consumption_assumptions").fetchone()[0]
+    resp = client.post(f"/dashboard/bekraeft/{aid}/ja", headers=SAME, follow_redirects=False)
+    assert resp.status_code == 303
+    assert conn.execute("SELECT status FROM consumption_assumptions WHERE id = ?", (aid,)).fetchone()[0] == "confirmed"
+    assert "Ingen spørgsmål" in client.get("/dashboard/bekraeft", headers=AUTH).text
+
+
+def test_confirm_other_amount_and_not_made(client):
+    items = fill(conn_of(client))
+    conn = conn_of(client)
+    client.get("/dashboard/bekraeft", headers=AUTH)
+    aid, meal_id = conn.execute("SELECT id, meal_id FROM consumption_assumptions").fetchone()
+    client.post(f"/dashboard/bekraeft/{aid}/maengde", data={"quantity": "0,25"}, headers=SAME)
+    assert stock.stock_view(conn, items["Letmælk"]["id"])["quantity"] == 0.75
+    client.post(f"/dashboard/ret/{meal_id}/ikke-lavet", headers=SAME)
+    assert stock.stock_view(conn, items["Letmælk"]["id"])["quantity"] == 1.0
+    assert conn.execute("SELECT status FROM meals WHERE id = ?", (meal_id,)).fetchone()[0] == "skipped"
+
+
+def test_count_walks_a_zone_and_yes_calls_adjust_stock(client):
+    items = fill(conn_of(client))
+    conn = conn_of(client)
+    milk, yoghurt = items["Letmælk"]["id"], items["Yoghurt"]["id"]
+    page = client.get("/dashboard/optaelling/1", headers=AUTH).text
+    assert "Yoghurt" in page and "1 af 2" in page  # FIFO: udløbet yoghurt først
+
+    resp = client.post(f"/dashboard/optaelling/1/{yoghurt}", data={"answer": "nej", "done": ""}, headers=SAME,
+                       follow_redirects=False)
+    assert resp.headers["location"] == f"/dashboard/optaelling/1?done={yoghurt}"
+    assert stock.stock_view(conn, yoghurt)["status"] == "consumed"
+
+    page = client.get(resp.headers["location"], headers=AUTH).text
+    assert "Letmælk" in page
+    resp = client.post(f"/dashboard/optaelling/1/{milk}", data={"answer": "ja", "done": str(yoghurt)},
+                       headers=SAME, follow_redirects=False)
+    last = events(conn, milk)[-1]
+    assert (last["type"], last["source"], last["reason"]) == ("adjusted", "dashboard", "bekræftet")
+    done = client.get(resp.headers["location"], headers=AUTH).text
+    assert "er gennemgået" in done and "Videre til Fryser" in done
+
+
+def test_count_other_amount(client):
+    items = fill(conn_of(client))
+    bolognese = items["Bolognese"]["id"]
+    client.post(f"/dashboard/optaelling/2/{bolognese}", data={"answer": "maengde", "quantity": "4"}, headers=SAME)
+    assert stock.stock_view(conn_of(client), bolognese)["quantity"] == 4.0
+
+
+def test_history_shows_events_and_waste_per_month(client):
+    items = fill(conn_of(client))
+    client.post(f"/dashboard/vare/{items['Yoghurt']['id']}/kasser", data={"reason": "Udløbet"}, headers=SAME)
+    text = client.get("/dashboard/historik", headers=AUTH).text
+    assert "December 2026" in text and "1 kassering" in text
+    assert "Kasseret</strong> Yoghurt" in text
+    assert "Dashboard" in text and "Claude" in text
