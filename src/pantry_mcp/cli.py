@@ -10,6 +10,7 @@ from pathlib import Path
 
 import anyio
 
+from pantry_mcp import __version__
 from pantry_mcp.config import Settings
 
 
@@ -50,6 +51,7 @@ def _import_baseline(settings: Settings, args: argparse.Namespace) -> None:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="pantry-mcp", description="Lokal MCP-server til husstandens lager.")
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     parser.set_defaults(func=_stdio)
     sub = parser.add_subparsers(dest="command", metavar="KOMMANDO")
 
