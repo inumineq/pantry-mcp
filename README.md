@@ -14,13 +14,28 @@ skabe og lager. Claude, et web-dashboard og andre MCP-servere læser og skriver 
 
 ## Installation
 
-Lokalt over stdio til Claude Desktop eller Claude Code:
+Pantry er et program, du selv installerer og kører. Der er ingen fælles tjeneste og ingen konto.
+
+Hurtigst: lokalt over stdio med Claude Code eller Claude Desktop. Kræver
+[uv](https://docs.astral.sh/uv/getting-started/installation/).
 
 ```bash
-uvx pantry-mcp
+claude mcp add --scope user pantry -- uvx pantry-mcp
 ```
 
-Som server med dashboard: se `deploy/` (Docker Compose med Tailscale).
+Til hele husstanden på en hjemmeserver:
+
+```bash
+cp deploy/.env.example deploy/.env             # sæt PANTRY_TOKEN
+docker compose -f deploy/compose.yaml up -d    # Pantry på 127.0.0.1:8000
+```
+
+[docs/self-hosting.md](docs/self-hosting.md) beskriver alle fire veje (stdio, Docker Compose,
+Tailscale og egen reverse proxy) samt backup, opdatering, eksport og afinstallation.
+Env-variablerne står i [docs/configuration.md](docs/configuration.md).
+
+Standardzonerne er Køleskab, Fryser, Skab og Lager. Bed Claude om at omdøbe eller tilføje zoner,
+så de passer til dit hjem.
 
 ## Virker alene. Bedre sammen.
 
