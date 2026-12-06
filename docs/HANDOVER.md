@@ -133,6 +133,20 @@ MCP-klienten fra SDK'et.
 
 ## Bølge 2 (parallelt, efter bølge 1 er merget)
 
+### Leveret i bølge 1: det, WP3 og WP4 bygger på
+
+- `services.tx.transaction(conn, *, dry_run=False)`. Indlejrede kald bruger savepoints, så flere
+  `consume_stock` kan køre i én ydre transaktion, og en ydre `dry_run` ruller det hele tilbage.
+- Alle skrivende lagerservices tager `source` og `actor`. Brug `source="import"` (WP3) og
+  `source="assumption"` (WP4).
+- `add_stock(..., ref_source="handle:nemlig")`: præfikset til butiksreferencen er adskilt fra
+  hændelsens `source`. Varer: `{name, quantity, unit?, location, best_before?, product_ref?,
+  ean?, category?, label?, note?, source_ref?}`.
+- `consume_stock` fejler ikke ved for lidt på lager. Svaret indeholder `consumed` og `shortfall`.
+- `stock_view(...)["available"]` = quantity − reserved (planlagte retter).
+- `matching.search_products(conn, query)` og `matching.match_tiers` til opslag uden oprettelse.
+- HTTP: `app.py` har en tom `/api/v1`-router og dependencyen `db_conn`, som holder databaselåsen.
+
 ### WP3 · Import, baseline og indkøb
 
 Ejer: `services/imports.py`, `services/baseline.py`, `tools/imports.py`,
