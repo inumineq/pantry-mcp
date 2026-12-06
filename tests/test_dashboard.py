@@ -373,6 +373,19 @@ def test_confirm_other_amount_and_not_made(client):
     assert conn.execute("SELECT status FROM meals WHERE id = ?", (meal_id,)).fetchone()[0] == "skipped"
 
 
+def test_confirm_answers_from_the_dashboard_log_source_dashboard(client):
+    items = fill(conn_of(client))
+    conn = conn_of(client)
+    milk = items["Letmælk"]["id"]
+    client.get("/dashboard/bekraeft", headers=AUTH)
+    aid, meal_id = conn.execute("SELECT id, meal_id FROM consumption_assumptions").fetchone()
+    assert events(conn, milk)[-1]["source"] == "assumption"  # selve antagelsen
+    client.post(f"/dashboard/bekraeft/{aid}/maengde", data={"quantity": "0,25"}, headers=SAME)
+    assert tuple(events(conn, milk)[-1])[:3] == ("adjusted", 0.25, "dashboard")
+    client.post(f"/dashboard/ret/{meal_id}/ikke-lavet", headers=SAME)
+    assert tuple(events(conn, milk)[-1])[:3] == ("adjusted", 0.25, "dashboard")
+
+
 def test_count_walks_a_zone_and_yes_calls_adjust_stock(client):
     items = fill(conn_of(client))
     conn = conn_of(client)

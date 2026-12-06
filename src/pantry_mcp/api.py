@@ -185,7 +185,7 @@ def pending_confirmations(conn: Conn, limit: Annotated[int, Query(ge=1)] = MAX_Q
 def confirm_consumption(conn: Conn, body: ConfirmRequest) -> Any:
     def run() -> dict[str, Any]:
         meals.materialize_assumptions(conn)
-        return ok(**meals.confirm_consumption(conn, **body.model_dump()))
+        return ok(**meals.confirm_consumption(conn, **body.model_dump(), source=SOURCE, actor=ACTOR))
 
     return _respond(run)
 

@@ -265,6 +265,19 @@ def test_corrections_and_rejection_keep_replay_in_sync(conn, frozen_now, pantry)
     assert_replay(conn)
 
 
+def test_answers_carry_the_callers_source_and_actor(conn, frozen_now, pantry):
+    meal_id = plan(conn, SHAKSHUKA)["meals"][0]["id"]
+    at(frozen_now, 2)
+    qs = questions_by_product(conn)
+    meals.confirm_consumption(conn, assumption_id=qs["Æg"]["assumption_id"], actual_quantity=4,
+                              source="dashboard", actor="test")
+    meals.mark_meal(conn, meal_id, "skipped", source="dashboard", actor="test")
+    rows = conn.execute("SELECT type, source, actor FROM stock_events WHERE stock_item_id = ? ORDER BY id",
+                        (pantry["eggs"]["id"],)).fetchall()
+    assert [tuple(r) for r in rows] == [("added", "mcp", None), ("consumed", "assumption", None),
+                                        ("adjusted", "dashboard", "test"), ("adjusted", "dashboard", "test")]
+
+
 def test_using_more_than_assumed_only_takes_what_exists(conn, frozen_now, pantry):
     plan(conn, SHAKSHUKA)
     at(frozen_now, 2)

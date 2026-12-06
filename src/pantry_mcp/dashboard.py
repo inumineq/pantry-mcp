@@ -438,7 +438,7 @@ def _answer(request: Request, action: Any) -> Response:
 
 @router.post("/bekraeft/{assumption_id}/ja", dependencies=writes)
 def confirm_yes(request: Request, conn: Conn, assumption_id: int) -> Response:
-    return _answer(request, lambda: meals.confirm_consumption(conn, assumption_id=assumption_id))
+    return _answer(request, lambda: meals.confirm_consumption(conn, assumption_id=assumption_id, source=SRC))
 
 
 @router.post("/bekraeft/{assumption_id}/maengde", dependencies=writes)
@@ -448,13 +448,13 @@ def confirm_amount(request: Request, conn: Conn, assumption_id: int,
         amount = _number(quantity)
         if amount is None:
             raise PantryError("Angiv hvor meget, der blev brugt.")
-        meals.confirm_consumption(conn, assumption_id=assumption_id, actual_quantity=amount)
+        meals.confirm_consumption(conn, assumption_id=assumption_id, actual_quantity=amount, source=SRC)
     return _answer(request, act)
 
 
 @router.post("/ret/{meal_id}/ikke-lavet", dependencies=writes)
 def meal_not_made(request: Request, conn: Conn, meal_id: int) -> Response:
-    return _answer(request, lambda: meals.mark_meal(conn, meal_id, "skipped"))
+    return _answer(request, lambda: meals.mark_meal(conn, meal_id, "skipped", source=SRC))
 
 
 # --- Optælling -----------------------------------------------------------------------------

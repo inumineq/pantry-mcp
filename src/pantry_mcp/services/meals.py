@@ -317,6 +317,8 @@ def confirm_consumption(
     actual_quantity: float | None = None,
     remaining_quantity: float | None = None,
     rejected: bool = False,
+    source: str = _SRC,
+    actor: str | None = None,
     dry_run: bool = False,
 ) -> dict[str, Any]:
     """Besvar et spørgsmål. Et `assumption_id` gælder hele spørgsmålet (ret + produkt).
@@ -325,7 +327,8 @@ def confirm_consumption(
     - `actual_quantity`: så meget blev brugt (i spørgsmålets enhed). Forskellen rettes på lageret.
     - `remaining_quantity`: så meget er der tilbage af varen nu.
     - `rejected=True`: varen blev ikke brugt; det trukne lægges tilbage.
-    Rettelser går gennem `adjust_stock` og logges som `adjusted`.
+    Rettelser går gennem `adjust_stock` og logges som `adjusted` med `source` og `actor` (den, der
+    svarer). Standard er `source='assumption'`.
     """
     if (assumption_id is None) == (meal_id is None):
         raise PantryError("Angiv enten assumption_id eller meal_id.")
@@ -368,7 +371,7 @@ def confirm_consumption(
                 target, status = max(g["assumed"] + left - float(remaining_quantity), 0.0), "corrected"
             else:
                 target, status = g["assumed"], "confirmed"
-            taken, shortfall = _set_taken(conn, g["assumption_ids"], target)
+            taken, shortfall = _set_taken(conn, g["assumption_ids"], target, source=source, actor=actor)
             now = clock.iso(clock.now())
             for aid in g["assumption_ids"]:
                 conn.execute("UPDATE consumption_assumptions SET status = ?, resolved_at = ? WHERE id = ?",
@@ -385,7 +388,8 @@ def _fresh(conn: sqlite3.Connection, group: dict[str, Any]) -> list[dict[str, An
     return [stock.stock_view(conn, i) for i in ids]
 
 
-def _set_taken(conn: sqlite3.Connection, assumption_ids: list[int], target: float) -> tuple[float, float]:
+def _set_taken(conn: sqlite3.Connection, assumption_ids: list[int], target: float, *, source: str,
+               actor: str | None) -> tuple[float, float]:
     """Ret lageret, så antagelserne tilsammen har trukket `target`. Returnerer (taget, mangel).
 
     Mindre end nu: læg tilbage i omvendt rækkefølge. Mere: træk fra varerne i rækkefølge, så længe
@@ -405,15 +409,17 @@ def _set_taken(conn: sqlite3.Connection, assumption_ids: list[int], target: floa
         change = min(diff, current) if diff > 0 else -min(-diff, taken[r["id"]])
         if abs(change) <= _EPS:
             continue
-        stock.adjust_stock(conn, r["stock_item_id"], q(current - change), source=_SRC)
+        stock.adjust_stock(conn, r["stock_item_id"], q(current - change), source=source, actor=actor)
         taken[r["id"]] = q(taken[r["id"]] + change)
         diff = q(diff - change)
         conn.execute("UPDATE consumption_assumptions SET assumed_delta = ? WHERE id = ?", (-taken[r["id"]], r["id"]))
     return q(sum(taken.values())), max(diff, 0.0)
 
 
-def mark_meal(conn: sqlite3.Connection, meal_id: int, status: str, *, dry_run: bool = False) -> dict[str, Any]:
-    """Sæt en rets status.
+def mark_meal(conn: sqlite3.Connection, meal_id: int, status: str, *, source: str = _SRC, actor: str | None = None,
+              dry_run: bool = False) -> dict[str, Any]:
+    """Sæt en rets status. Tilbagelægning logges med `source` og `actor`; nye antagelser altid som
+    `source='assumption'`.
 
     - `skipped`: retten blev ikke lavet. Reservationen frigives, og trukne antagelser lægges tilbage.
     - `cooked`: retten er lavet. Var den planlagt, trækkes ingredienserne fra nu som antagelser.
@@ -432,7 +438,7 @@ def mark_meal(conn: sqlite3.Connection, meal_id: int, status: str, *, dry_run: b
             active = conn.execute("SELECT id FROM consumption_assumptions WHERE meal_id = ? AND status != 'rejected'"
                                   " ORDER BY id", (meal_id,)).fetchall()
             for r in active:
-                _set_taken(conn, [r["id"]], 0.0)
+                _set_taken(conn, [r["id"]], 0.0, source=source, actor=actor)
                 conn.execute("UPDATE consumption_assumptions SET status = 'rejected', resolved_at = ? WHERE id = ?",
                              (clock.iso(clock.now()), r["id"]))
             rolled_back = len(active)
