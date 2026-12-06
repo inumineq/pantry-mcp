@@ -252,7 +252,10 @@ def create_app(settings: Settings) -> FastAPI:
             version = ctx.conn.execute("SELECT MAX(version) FROM schema_version").fetchone()[0]
         return {"status": "ok", "schema_version": version}
 
+    from pantry_mcp.api import router as api_v1  # api.py importerer db_conn herfra
+
     app.include_router(api_router)
+    app.include_router(api_v1)
     if oauth is not None:
         app.router.routes.extend(oauth.routes())
     app.mount("/", mcp_app)  # Sidst: FastAPI-ruterne vinder; MCP-appen ejer `/mcp`.
