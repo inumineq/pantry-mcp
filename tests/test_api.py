@@ -135,6 +135,20 @@ async def test_pending_confirmations_and_confirm(settings, frozen_now):
         assert (await http.get("/api/v1/pending")).json()["questions"] == []
 
 
+async def test_confirm_correction_logs_the_rest_source_and_actor(settings, frozen_now):
+    async with running(settings) as (application, http):
+        egg_id = (await add(http, {"name": "Æg", "quantity": 10, "unit": "stk", "location": "køl"}))["items"][0]["id"]
+        meals.register_meal_plan(application.state.conn, "Uge 49", [
+            {"date": "2026-12-06", "name": "Shakshuka", "ingredients": [{"name": "Æg", "quantity": 6, "unit": "stk"}]},
+        ])
+        [question] = (await http.get("/api/v1/pending")).json()["questions"]
+        resp = await http.post("/api/v1/pending/confirm",
+                               json={"assumption_id": question["assumption_id"], "actual_quantity": 4})
+        assert resp.status_code == 200, resp.text
+        last = (await http.get("/api/v1/events", params={"stock_item_id": egg_id, "limit": 1})).json()["events"][0]
+        assert (last["type"], last["delta"], last["source"], last["actor"]) == ("adjusted", 2, "dashboard", "api")
+
+
 async def test_event_log_filters_and_paginates(settings, frozen_now):
     async with running(settings) as (application, http):
         await add(http, MILK, BOLOGNESE)

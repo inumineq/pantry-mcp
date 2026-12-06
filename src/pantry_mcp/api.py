@@ -7,7 +7,6 @@ Skrivninger fra REST logges med `source="dashboard"` og `actor="api"`.
 
 import csv
 import io
-import json
 import sqlite3
 import zipfile
 from collections.abc import Callable
@@ -20,7 +19,7 @@ from pydantic import BaseModel, Field
 from pantry_mcp import clock
 from pantry_mcp.app import db_conn
 from pantry_mcp.domain import MAX_QUESTIONS, Ambiguous, EventType, PantryError, Source, ambiguous, error, ok
-from pantry_mcp.services import baseline, meals, stock
+from pantry_mcp.services import baseline, history, meals, stock
 from pantry_mcp.tools.stock import NewStockItem
 
 router = APIRouter(prefix="/api/v1")
@@ -185,7 +184,7 @@ def pending_confirmations(conn: Conn, limit: Annotated[int, Query(ge=1)] = MAX_Q
 def confirm_consumption(conn: Conn, body: ConfirmRequest) -> Any:
     def run() -> dict[str, Any]:
         meals.materialize_assumptions(conn)
-        return ok(**meals.confirm_consumption(conn, **body.model_dump()))
+        return ok(**meals.confirm_consumption(conn, **body.model_dump(), source=SOURCE, actor=ACTOR))
 
     return _respond(run)
 
@@ -206,34 +205,8 @@ def list_events(
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> Any:
     """Hændelser, nyeste først. `total` er antallet, der matcher filtret, uden paginering."""
-    where, args = [], []
-    for column, value in (("e.stock_item_id", stock_item_id), ("s.product_id", product_id),
-                          ("e.type", type), ("e.source", source)):
-        if value is not None:
-            where.append(f"{column} = ?")
-            args.append(str(value) if isinstance(value, str) else value)
-    if since:
-        where.append("e.created_at >= ?")
-        args.append(since)
-    if until:
-        where.append("e.created_at < ?")
-        args.append(until)
-    base = """FROM stock_events e JOIN stock_items s ON s.id = e.stock_item_id
-              JOIN products p ON p.id = s.product_id JOIN locations l ON l.id = s.location_id"""
-    clause = (" WHERE " + " AND ".join(where)) if where else ""
-    total = conn.execute(f"SELECT COUNT(*) {base}{clause}", args).fetchone()[0]
-    rows = conn.execute(
-        f"""SELECT e.id, e.stock_item_id, s.product_id, p.name AS product, l.name AS location, e.type, e.delta,
-                   s.unit, e.source, e.actor, e.reason, e.meta_json, e.created_at
-            {base}{clause} ORDER BY e.id DESC LIMIT ? OFFSET ?""",
-        [*args, limit, offset],
-    ).fetchall()
-    events = []
-    for r in rows:
-        event = dict(r)
-        event["meta"] = json.loads(event.pop("meta_json")) if r["meta_json"] else None
-        events.append(event)
-    return ok(events=events, total=total, limit=limit, offset=offset)
+    return ok(**history.list_events(conn, stock_item_id=stock_item_id, product_id=product_id, type=type,
+                                    source=source, since=since, until=until, limit=limit, offset=offset))
 
 
 # --- eksport ---------------------------------------------------------------------------

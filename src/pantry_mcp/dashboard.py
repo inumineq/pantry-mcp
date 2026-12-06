@@ -1,8 +1,7 @@
 """Web-dashboard: server-renderet Jinja2 med HTMX, mobil først.
 
 Dashboardet er et tyndt lag over `pantry_mcp.services`: hver side kalder services direkte, og alle
-skrivninger bruger `source="dashboard"`. Undtagelsen er historikken, der læser hændelsesloggen med
-to rene SELECT-forespørgsler, fordi ingen service viser loggen endnu.
+skrivninger bruger `source="dashboard"`. Historikken læser hændelsesloggen via `services.history`.
 
 Adgang (`PANTRY_DASHBOARD_AUTH`):
 - `token` (standard): samme bearer som API'et, eller cookien fra `/login?token=…`. Er der intet
@@ -32,7 +31,7 @@ from fastapi.templating import Jinja2Templates
 from pantry_mcp import __version__
 from pantry_mcp.config import Settings
 from pantry_mcp.domain import Ambiguous, EventType, PantryError, Source
-from pantry_mcp.services import baseline, imports, matching, meals, off, stock
+from pantry_mcp.services import baseline, history, imports, matching, meals, off, stock
 
 PREFIX = "/dashboard"
 STATIC = "/static"
@@ -438,7 +437,7 @@ def _answer(request: Request, action: Any) -> Response:
 
 @router.post("/bekraeft/{assumption_id}/ja", dependencies=writes)
 def confirm_yes(request: Request, conn: Conn, assumption_id: int) -> Response:
-    return _answer(request, lambda: meals.confirm_consumption(conn, assumption_id=assumption_id))
+    return _answer(request, lambda: meals.confirm_consumption(conn, assumption_id=assumption_id, source=SRC))
 
 
 @router.post("/bekraeft/{assumption_id}/maengde", dependencies=writes)
@@ -448,13 +447,13 @@ def confirm_amount(request: Request, conn: Conn, assumption_id: int,
         amount = _number(quantity)
         if amount is None:
             raise PantryError("Angiv hvor meget, der blev brugt.")
-        meals.confirm_consumption(conn, assumption_id=assumption_id, actual_quantity=amount)
+        meals.confirm_consumption(conn, assumption_id=assumption_id, actual_quantity=amount, source=SRC)
     return _answer(request, act)
 
 
 @router.post("/ret/{meal_id}/ikke-lavet", dependencies=writes)
 def meal_not_made(request: Request, conn: Conn, meal_id: int) -> Response:
-    return _answer(request, lambda: meals.mark_meal(conn, meal_id, "skipped"))
+    return _answer(request, lambda: meals.mark_meal(conn, meal_id, "skipped", source=SRC))
 
 
 # --- Optælling -----------------------------------------------------------------------------
@@ -527,22 +526,10 @@ SOURCE_LABELS = {
 
 
 @router.get("/historik")
-def history(request: Request, conn: Conn) -> HTMLResponse:
-    events = conn.execute(
-        """SELECT e.id, e.type, e.delta, e.source, e.reason, e.created_at, p.name AS product, s.unit,
-                  l.name AS location
-           FROM stock_events e JOIN stock_items s ON s.id = e.stock_item_id
-           JOIN products p ON p.id = s.product_id JOIN locations l ON l.id = s.location_id
-           ORDER BY e.created_at DESC, e.id DESC LIMIT ?""",
-        (HISTORY_LIMIT,),
-    ).fetchall()
-    waste = conn.execute(
-        """SELECT substr(e.created_at, 1, 7) AS month, COUNT(*) AS events,
-                  group_concat(p.name, ', ') AS products
-           FROM stock_events e JOIN stock_items s ON s.id = e.stock_item_id JOIN products p ON p.id = s.product_id
-           WHERE e.type = 'discarded' GROUP BY month ORDER BY month DESC LIMIT 12"""
-    ).fetchall()
-    rows = [{**dict(e), "label": "Bekræftet" if e["reason"] == "bekræftet" else EVENT_LABELS.get(e["type"], e["type"]),
+def history_page(request: Request, conn: Conn) -> HTMLResponse:
+    events = history.list_events(conn, limit=HISTORY_LIMIT)["events"]
+    waste = history.waste_by_month(conn)
+    rows = [{**e, "label": "Bekræftet" if e["reason"] == "bekræftet" else EVENT_LABELS.get(e["type"], e["type"]),
              "source_label": SOURCE_LABELS.get(e["source"], e["source"])} for e in events]
-    months = [{**dict(w), "label": f"{meals.MONTHS[int(w['month'][5:7]) - 1]} {w['month'][:4]}"} for w in waste]
+    months = [{**w, "label": f"{meals.MONTHS[int(w['month'][5:7]) - 1]} {w['month'][:4]}"} for w in waste]
     return _page(request, "history.html", events=rows, waste=months)

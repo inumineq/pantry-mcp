@@ -25,7 +25,7 @@ from urllib.parse import urlsplit
 
 import anyio
 import uvicorn
-from fastapi import APIRouter, FastAPI, Request
+from fastapi import FastAPI, Request
 from mcp.server.context import CallNext, HandlerResult, ServerRequestContext
 from mcp.server.mcpserver import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
@@ -42,10 +42,6 @@ LOOPBACK = "127.0.0.1"
 OPEN_PATHS = frozenset({"/healthz"})
 LOCAL_HOSTS = frozenset({"127.0.0.1", "localhost", "[::1]"})
 DB_METHODS = frozenset({"tools/call", "resources/read", "prompts/get"})
-
-api_router = APIRouter(prefix="/api/v1")
-"""Tom router. Senere arbejdspakker tilføjer endpoints her og bruger `db_conn`."""
-
 
 class UnsafeConfig(ValueError):
     """Konfigurationen ville eksponere serveren uden adgangskontrol."""
@@ -258,7 +254,6 @@ def create_app(settings: Settings) -> FastAPI:
 
     from pantry_mcp.api import router as api_v1  # api.py importerer db_conn herfra
 
-    app.include_router(api_router)
     app.include_router(api_v1)
     if oauth is not None:
         app.router.routes.extend(oauth.routes())

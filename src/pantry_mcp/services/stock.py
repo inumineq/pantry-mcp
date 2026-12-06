@@ -248,12 +248,14 @@ def adjust_stock(
     location: str | int | None = None,
     source: str = Source.MCP,
     actor: str | None = None,
+    confirm: bool = True,
     dry_run: bool = False,
 ) -> dict[str, Any]:
     """Sæt mængden efter optælling og bekræft varen (`last_confirmed_at`). Uændret mængde bekræfter blot.
 
     0 markerer varen som brugt; en positiv mængde genaktiverer en brugt eller kasseret vare (via id
-    eller label_code). Et navn skal pege på præcis én vare.
+    eller label_code). Et navn skal pege på præcis én vare. `confirm=False` retter mængden uden at
+    bekræfte varen, fx når madplanen lægger noget tilbage, som ingen har set.
     """
     if quantity < 0:
         raise PantryError("Mængden kan ikke være negativ.")
@@ -263,7 +265,8 @@ def adjust_stock(
             raise Ambiguous(str(ref), [_item_candidate(r) for r in items])
         item = items[0]
         status = StockStatus.CONSUMED if quantity <= _EPS else StockStatus.ACTIVE
-        conn.execute("UPDATE stock_items SET last_confirmed_at = ? WHERE id = ?", (_now(), item["id"]))
+        if confirm:
+            conn.execute("UPDATE stock_items SET last_confirmed_at = ? WHERE id = ?", (_now(), item["id"]))
         _set_quantity(conn, item, quantity, EventType.ADJUSTED, source=source, actor=actor, status=status,
                       reason=None if _q(quantity - item["quantity"]) else "bekræftet")
         views = [stock_view(conn, item["id"])]

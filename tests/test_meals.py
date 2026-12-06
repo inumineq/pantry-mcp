@@ -265,6 +265,47 @@ def test_corrections_and_rejection_keep_replay_in_sync(conn, frozen_now, pantry)
     assert_replay(conn)
 
 
+def test_answers_carry_the_callers_source_and_actor(conn, frozen_now, pantry):
+    meal_id = plan(conn, SHAKSHUKA)["meals"][0]["id"]
+    at(frozen_now, 2)
+    qs = questions_by_product(conn)
+    meals.confirm_consumption(conn, assumption_id=qs["Æg"]["assumption_id"], actual_quantity=4,
+                              source="dashboard", actor="test")
+    meals.mark_meal(conn, meal_id, "skipped", source="dashboard", actor="test")
+    rows = conn.execute("SELECT type, source, actor FROM stock_events WHERE stock_item_id = ? ORDER BY id",
+                        (pantry["eggs"]["id"],)).fetchall()
+    assert [tuple(r) for r in rows] == [("added", "mcp", None), ("consumed", "assumption", None),
+                                        ("adjusted", "dashboard", "test"), ("adjusted", "dashboard", "test")]
+
+
+def test_putting_back_does_not_confirm_the_item(conn, frozen_now, pantry):
+    """En afvisning eller en droppet ret lægger varen tilbage, men ingen har set den: ikke bekræftet."""
+    beef_meal = plan(conn, SHAKSHUKA, BOLOGNESE)["meals"][1]["id"]
+    added_at = {k: view(conn, v)["last_confirmed_at"] for k, v in pantry.items()}
+    at(frozen_now, 3)
+    qs = questions_by_product(conn)
+    meals.confirm_consumption(conn, assumption_id=qs["Æg"]["assumption_id"], rejected=True)
+    meals.mark_meal(conn, beef_meal, "skipped")
+    for key in ("eggs", "beef", "coconut"):
+        item = view(conn, pantry[key])
+        assert item["quantity"] == pantry[key]["quantity"]
+        assert item["last_confirmed_at"] == added_at[key]
+    assert_replay(conn)
+    # En rettelse med det, der er tilbage, er en observation og bekræfter stadig.
+    tomatoes = questions_by_product(conn)["Hakkede tomater"]
+    meals.confirm_consumption(conn, assumption_id=tomatoes["assumption_id"], remaining_quantity=300)
+    assert view(conn, pantry["tomatoes"])["last_confirmed_at"] == clock.iso(clock.now())
+
+
+def test_adjust_stock_can_skip_the_confirmation(conn, frozen_now):
+    item = add(conn, "Letmælk", 2, "køl")
+    at(frozen_now, 1)
+    stock.adjust_stock(conn, item["id"], 3, confirm=False)
+    after = view(conn, item)
+    assert (after["quantity"], after["last_confirmed_at"]) == (3.0, item["last_confirmed_at"])
+    assert stock.replay_quantity(conn, item["id"]) == 3.0
+
+
 def test_using_more_than_assumed_only_takes_what_exists(conn, frozen_now, pantry):
     plan(conn, SHAKSHUKA)
     at(frozen_now, 2)
