@@ -1,7 +1,10 @@
 """Konfiguration fra miljøvariabler. Læses ét sted og sendes videre som værdi."""
 
+import hashlib
+import hmac
 import os
-from dataclasses import dataclass
+import secrets
+from dataclasses import dataclass, field
 from pathlib import Path
 
 
@@ -11,19 +14,50 @@ def _default_db() -> Path:
 
 
 @dataclass(frozen=True)
+class PasswordHash:
+    """En adgangskode som scrypt-hash. Klarteksten gemmes ingen steder; `verify` sammenligner i konstant tid."""
+
+    salt: bytes = field(repr=False)
+    digest: bytes = field(repr=False)
+
+    @staticmethod
+    def _scrypt(password: str, salt: bytes) -> bytes:
+        return hashlib.scrypt(password.encode(), salt=salt, n=2**14, r=8, p=1, dklen=32)
+
+    @classmethod
+    def from_plain(cls, password: str) -> "PasswordHash":
+        salt = secrets.token_bytes(16)
+        return cls(salt=salt, digest=cls._scrypt(password, salt))
+
+    def verify(self, password: str) -> bool:
+        return hmac.compare_digest(self._scrypt(password, self.salt), self.digest)
+
+
+@dataclass(frozen=True)
 class Settings:
     db_path: Path
     token: str | None
     off_lookup: bool
     host: str
     port: int
+    # OAuth 2.1 til /mcp (claude.ai, Claude Desktop). Slået til, når begge er sat.
+    oauth_password: PasswordHash | None = None
+    public_url: str | None = None  # fx https://pantry.<tailnet>.ts.net (uden / til sidst)
+
+    @property
+    def oauth_enabled(self) -> bool:
+        return self.oauth_password is not None and self.public_url is not None
 
     @classmethod
     def from_env(cls) -> "Settings":
+        password = os.environ.get("PANTRY_OAUTH_PASSWORD") or None
+        public_url = (os.environ.get("PANTRY_PUBLIC_URL") or "").strip().rstrip("/") or None
         return cls(
             db_path=Path(os.environ.get("PANTRY_DB") or _default_db()),
             token=os.environ.get("PANTRY_TOKEN") or None,
             off_lookup=os.environ.get("OFF_LOOKUP", "true").lower() not in ("0", "false", "no"),
             host=os.environ.get("PANTRY_HOST", "0.0.0.0"),
             port=int(os.environ.get("PANTRY_PORT", "8000")),
+            oauth_password=PasswordHash.from_plain(password) if password else None,
+            public_url=public_url,
         )

@@ -1,0 +1,354 @@
+"""OAuth 2.1 til /mcp: hele flowet med SDK'ets OAuth-klient og de enkelte sikkerhedsregler via httpx-trin."""
+
+import base64
+import dataclasses
+import hashlib
+import logging
+import secrets
+from contextlib import asynccontextmanager
+from urllib.parse import parse_qs, urlsplit
+
+import httpx2
+import pytest
+from mcp.client import Client
+from mcp.client.auth import OAuthClientProvider
+from mcp.client.streamable_http import streamable_http_client
+from mcp.shared.auth import AuthorizationCodeResult, OAuthClientInformationFull, OAuthClientMetadata, OAuthToken
+
+from pantry_mcp.app import JsonFormatter, UnsafeConfig, check_settings, create_app
+from pantry_mcp.config import PasswordHash
+
+BASE = "http://127.0.0.1:8000"
+PASSWORD = "change-me"
+REDIRECT = "http://localhost:3030/callback"
+
+
+@pytest.fixture
+def oauth_settings(settings):
+    return dataclasses.replace(settings, oauth_password=PasswordHash.from_plain(PASSWORD), public_url=BASE)
+
+
+@asynccontextmanager
+async def running(settings):
+    application = create_app(settings)
+    async with application.router.lifespan_context(application):
+        async with httpx2.AsyncClient(transport=httpx2.ASGITransport(app=application), base_url=BASE) as http:
+            yield application, http
+
+
+def pkce() -> tuple[str, str]:
+    verifier = secrets.token_urlsafe(48)
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
+    return verifier, challenge
+
+
+async def register(http, redirect: str = REDIRECT) -> dict:
+    resp = await http.post("/register", json={"redirect_uris": [redirect], "client_name": "Testklient",
+                                              "grant_types": ["authorization_code", "refresh_token"],
+                                              "response_types": ["code"]})
+    assert resp.status_code == 201, resp.text
+    return resp.json()
+
+
+async def start_login(http, client: dict, challenge: str, redirect: str = REDIRECT) -> str:
+    """GET /authorize og følg redirecten til login-siden. Returnerer login-anmodningens id."""
+    resp = await http.get("/authorize", params={
+        "response_type": "code", "client_id": client["client_id"], "redirect_uri": redirect,
+        "code_challenge": challenge, "code_challenge_method": "S256", "state": "st4te",
+        "resource": f"{BASE}/mcp",
+    })
+    assert resp.status_code == 302, resp.text
+    location = urlsplit(resp.headers["location"])
+    assert location.path == "/login"
+    return parse_qs(location.query)["request"][0]
+
+
+async def login(http, request_id: str, password: str = PASSWORD) -> httpx2.Response:
+    return await http.post("/login", data={"request": request_id, "password": password})
+
+
+async def code_for(http, client: dict, challenge: str) -> str:
+    resp = await login(http, await start_login(http, client, challenge))
+    assert resp.status_code == 303
+    query = parse_qs(urlsplit(resp.headers["location"]).query)
+    assert query["state"] == ["st4te"]
+    return query["code"][0]
+
+
+async def exchange(http, client: dict, code: str, verifier: str) -> httpx2.Response:
+    return await http.post("/token", data={
+        "grant_type": "authorization_code", "code": code, "redirect_uri": REDIRECT, "code_verifier": verifier,
+        "client_id": client["client_id"], "client_secret": client["client_secret"],
+    })
+
+
+async def tokens(http) -> tuple[dict, dict]:
+    client = await register(http)
+    verifier, challenge = pkce()
+    resp = await exchange(http, client, await code_for(http, client, challenge), verifier)
+    assert resp.status_code == 200, resp.text
+    return client, resp.json()
+
+
+def bearer(token: str) -> dict:
+    return {"Authorization": f"Bearer {token}"}
+
+
+async def passes_guard(http, token: str) -> bool:
+    """Kommer et kald med tokenet forbi AccessGuard? (Ukendt sti: 404 forbi vagten, 401 ellers.)"""
+    status = (await http.get("/api/v1/findes-ikke", headers=bearer(token))).status_code
+    assert status in (401, 404)
+    return status == 404
+
+
+# --- hele flowet med SDK'ets klient ------------------------------------------------------
+
+
+class MemoryStorage:
+    def __init__(self) -> None:
+        self.tokens: OAuthToken | None = None
+        self.client: OAuthClientInformationFull | None = None
+
+    async def get_tokens(self) -> OAuthToken | None:
+        return self.tokens
+
+    async def set_tokens(self, tokens: OAuthToken) -> None:
+        self.tokens = tokens
+
+    async def get_client_info(self) -> OAuthClientInformationFull | None:
+        return self.client
+
+    async def set_client_info(self, client_info: OAuthClientInformationFull) -> None:
+        self.client = client_info
+
+
+async def test_sdk_oauth_client_registers_logs_in_and_lists_tools(oauth_settings, caplog):
+    """register → authorize → login → token → MCP list_tools, drevet af SDK'ets OAuthClientProvider.
+
+    Browseren simuleres: redirect_handler åbner authorize-URL'en, følger den til login-siden,
+    poster adgangskoden og fanger redirecten tilbage med kode og state."""
+    caplog.set_level(logging.DEBUG)
+    async with running(oauth_settings) as (application, _):
+        transport = httpx2.ASGITransport(app=application)
+        browser = httpx2.AsyncClient(transport=transport, base_url=BASE)
+        callback: dict[str, str] = {}
+        seen_login_page: list[str] = []
+
+        async def redirect_handler(url: str) -> None:
+            resp = await browser.get(url)
+            assert resp.status_code == 302
+            login_url = resp.headers["location"]
+            page = await browser.get(login_url)
+            seen_login_page.append(page.text)
+            request_id = parse_qs(urlsplit(login_url).query)["request"][0]
+            back = await login(browser, request_id)
+            assert back.status_code == 303
+            target = urlsplit(back.headers["location"])
+            assert f"{target.scheme}://{target.netloc}{target.path}" == REDIRECT
+            callback.update({k: v[0] for k, v in parse_qs(target.query).items()})
+
+        async def callback_handler() -> AuthorizationCodeResult:
+            return AuthorizationCodeResult(code=callback["code"], state=callback["state"], iss=callback.get("iss"))
+
+        storage = MemoryStorage()
+        auth = OAuthClientProvider(
+            server_url=f"{BASE}/mcp",
+            client_metadata=OAuthClientMetadata(redirect_uris=[REDIRECT], client_name="Testklient",
+                                                grant_types=["authorization_code", "refresh_token"],
+                                                response_types=["code"]),
+            storage=storage, redirect_handler=redirect_handler, callback_handler=callback_handler,
+        )
+        expected = sorted(t.name for t in await application.state.mcp_server.list_tools())
+        http = httpx2.AsyncClient(transport=transport, auth=auth)
+        async with Client(streamable_http_client(f"{BASE}/mcp", http_client=http)) as client:
+            listed = await client.list_tools()
+        await browser.aclose()
+
+        rows = application.state.conn.execute("SELECT kind, token_hash FROM oauth_tokens").fetchall()
+
+    assert sorted(t.name for t in listed.tools) == expected
+    assert "Testklient" in seen_login_page[0] and 'type="password"' in seen_login_page[0]
+    assert "<script" not in seen_login_page[0]
+    assert storage.client is not None and storage.tokens is not None and storage.tokens.refresh_token
+    # Tokens gemmes kun som hash og logges aldrig.
+    assert sorted(r["kind"] for r in rows) == ["access", "refresh"]
+    stored = {r["token_hash"] for r in rows}
+    assert storage.tokens.access_token not in stored
+    assert hashlib.sha256(storage.tokens.access_token.encode()).hexdigest() in stored
+    logged = "\n".join(JsonFormatter().format(r) for r in caplog.records)
+    for secret in (storage.tokens.access_token, storage.tokens.refresh_token, callback["code"], PASSWORD):
+        assert secret not in logged
+
+
+# --- httpx-trin: regler for flowet --------------------------------------------------------
+
+
+async def test_discovery_endpoints_are_open_and_mcp_challenge_points_to_them(oauth_settings):
+    async with running(oauth_settings) as (_, http):
+        unauth = await http.post("/mcp")
+        prm_url = unauth.headers["www-authenticate"].split('resource_metadata="')[1].rstrip('"')
+        prm = await http.get(urlsplit(prm_url).path)
+        meta = await http.get("/.well-known/oauth-authorization-server")
+    assert unauth.status_code == 401
+    assert prm.status_code == 200
+    assert prm.json()["resource"] == f"{BASE}/mcp"
+    assert prm.json()["authorization_servers"] == [BASE]
+    body = meta.json()
+    assert body["code_challenge_methods_supported"] == ["S256"]
+    assert body["registration_endpoint"] == f"{BASE}/register"
+
+
+async def test_access_token_passes_the_guard_and_static_token_still_works(oauth_settings):
+    async with running(oauth_settings) as (_, http):
+        _, tok = await tokens(http)
+        assert await passes_guard(http, tok["access_token"])
+        assert await passes_guard(http, "test-token")
+        assert not await passes_guard(http, tok["refresh_token"])
+        assert not await passes_guard(http, "forkert")
+
+
+async def test_wrong_password_gives_no_code_and_login_request_is_single_use(oauth_settings):
+    async with running(oauth_settings) as (_, http):
+        client = await register(http)
+        _, challenge = pkce()
+        request_id = await start_login(http, client, challenge)
+        wrong = await login(http, request_id, "forkert")
+        right = await login(http, request_id)
+        again = await login(http, request_id)
+        unknown = await http.get("/login", params={"request": "findes-ikke"})
+    assert wrong.status_code == 401 and "Forkert adgangskode" in wrong.text and "location" not in wrong.headers
+    assert right.status_code == 303
+    assert again.status_code == 400 and "location" not in again.headers
+    assert unknown.status_code == 400
+    assert right.headers["cache-control"] == "no-store"
+    assert "frame-ancestors 'none'" in wrong.headers["content-security-policy"]
+
+
+async def test_login_is_locked_after_repeated_failures(oauth_settings):
+    async with running(oauth_settings) as (_, http):
+        client = await register(http)
+        _, challenge = pkce()
+        request_id = await start_login(http, client, challenge)
+        for _ in range(10):
+            assert (await login(http, request_id, "forkert")).status_code == 401
+        locked = await login(http, request_id)
+    assert locked.status_code == 429
+
+
+async def test_code_is_single_use_and_requires_the_pkce_verifier(oauth_settings):
+    async with running(oauth_settings) as (_, http):
+        client = await register(http)
+        verifier, challenge = pkce()
+        code = await code_for(http, client, challenge)
+        bad_verifier = await exchange(http, client, code, pkce()[0])
+        first = await exchange(http, client, code, verifier)
+        second = await exchange(http, client, code, verifier)
+    assert bad_verifier.status_code == 400 and bad_verifier.json()["error"] == "invalid_grant"
+    assert first.status_code == 200
+    assert second.status_code == 400 and second.json()["error"] == "invalid_grant"
+
+
+async def test_redirect_uri_must_match_exactly(oauth_settings):
+    async with running(oauth_settings) as (_, http):
+        client = await register(http)
+        _, challenge = pkce()
+        for other in (REDIRECT + "/", REDIRECT + "?x=1", "http://localhost:3031/callback"):
+            resp = await http.get("/authorize", params={
+                "response_type": "code", "client_id": client["client_id"], "redirect_uri": other,
+                "code_challenge": challenge, "code_challenge_method": "S256", "state": "s",
+            })
+            assert resp.status_code == 400, other
+            assert "location" not in resp.headers
+
+
+async def test_authorize_requires_pkce(oauth_settings):
+    async with running(oauth_settings) as (_, http):
+        client = await register(http)
+        resp = await http.get("/authorize", params={"response_type": "code", "client_id": client["client_id"],
+                                                     "redirect_uri": REDIRECT, "state": "s"})
+    assert resp.status_code in (302, 400)
+    if resp.status_code == 302:
+        assert "error=invalid_request" in resp.headers["location"]
+    assert "/login" not in resp.headers.get("location", "")
+
+
+@pytest.mark.parametrize("redirect", ["http://evil.example/cb", "ftp://localhost/cb"])
+async def test_registration_rejects_insecure_redirect_uris(oauth_settings, redirect):
+    async with running(oauth_settings) as (_, http):
+        resp = await http.post("/register", json={"redirect_uris": [redirect]})
+    assert resp.status_code == 400
+    assert resp.json()["error"] == "invalid_redirect_uri"
+
+
+async def test_refresh_rotates_both_tokens(oauth_settings):
+    async with running(oauth_settings) as (_, http):
+        client, old = await tokens(http)
+        form = {"grant_type": "refresh_token", "client_id": client["client_id"],
+                "client_secret": client["client_secret"]}
+        resp = await http.post("/token", data={**form, "refresh_token": old["refresh_token"]})
+        new = resp.json()
+        reuse = await http.post("/token", data={**form, "refresh_token": old["refresh_token"]})
+        assert resp.status_code == 200
+        assert new["access_token"] != old["access_token"] and new["refresh_token"] != old["refresh_token"]
+        assert reuse.status_code == 400
+        assert not await passes_guard(http, old["access_token"])
+        assert await passes_guard(http, new["access_token"])
+
+
+async def test_expired_and_revoked_tokens_are_refused(oauth_settings):
+    async with running(oauth_settings) as (application, http):
+        client, tok = await tokens(http)
+        assert await passes_guard(http, tok["access_token"])
+        conn = application.state.conn
+        conn.execute("UPDATE oauth_tokens SET expires_at = 1 WHERE kind = 'access'")
+        assert not await passes_guard(http, tok["access_token"])
+
+        client2, tok2 = await tokens(http)
+        revoke = await http.post("/revoke", data={"token": tok2["refresh_token"], "client_id": client2["client_id"],
+                                                  "client_secret": client2["client_secret"]})
+        assert revoke.status_code == 200
+        assert not await passes_guard(http, tok2["access_token"])
+
+
+async def test_oauth_routes_do_not_exist_without_oauth_settings(settings):
+    async with running(settings) as (_, http):
+        assert (await http.post("/register", json={"redirect_uris": [REDIRECT]})).status_code == 401
+        assert (await http.get("/.well-known/oauth-authorization-server")).status_code == 401
+        resp = await http.get("/.well-known/oauth-authorization-server", headers=bearer("test-token"))
+    assert resp.status_code == 404
+
+
+def test_oauth_settings_are_validated(settings):
+    hashed = PasswordHash.from_plain(PASSWORD)
+    with pytest.raises(UnsafeConfig, match="både"):
+        check_settings(dataclasses.replace(settings, oauth_password=hashed))
+    with pytest.raises(UnsafeConfig, match="både"):
+        check_settings(dataclasses.replace(settings, public_url="https://pantry.example.ts.net"))
+    with pytest.raises(UnsafeConfig, match="https"):
+        check_settings(dataclasses.replace(settings, oauth_password=hashed, public_url="http://pantry.example"))
+    with pytest.raises(UnsafeConfig, match="scheme og host"):
+        check_settings(dataclasses.replace(settings, oauth_password=hashed, public_url="https://pantry.example/x"))
+    # OAuth alene er nok til at lytte på alle interfaces.
+    check_settings(dataclasses.replace(settings, token=None, host="0.0.0.0", oauth_password=hashed,
+                                       public_url="https://pantry.example.ts.net"))
+
+
+def test_password_is_only_kept_as_a_hash():
+    hashed = PasswordHash.from_plain(PASSWORD)
+    assert hashed.verify(PASSWORD)
+    assert not hashed.verify("Change-me")
+    assert PASSWORD.encode() not in hashed.salt + hashed.digest
+    assert PASSWORD not in repr(hashed)
+
+
+def test_settings_from_env_hashes_the_password(monkeypatch):
+    from pantry_mcp.config import Settings
+
+    monkeypatch.setenv("PANTRY_OAUTH_PASSWORD", PASSWORD)
+    monkeypatch.setenv("PANTRY_PUBLIC_URL", "https://pantry.example.ts.net/")
+    s = Settings.from_env()
+    assert s.oauth_enabled and s.public_url == "https://pantry.example.ts.net"
+    assert s.oauth_password is not None and s.oauth_password.verify(PASSWORD)
+    assert PASSWORD not in repr(s)
+    monkeypatch.delenv("PANTRY_OAUTH_PASSWORD")
+    assert not Settings.from_env().oauth_enabled
