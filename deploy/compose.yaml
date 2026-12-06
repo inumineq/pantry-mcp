@@ -1,42 +1,28 @@
-# Pantry bag Tailscale: kun enheder på dit tailnet kan nå serveren, via HTTPS på
-# https://<hostname>.<tailnet>.ts.net/mcp. Ingen porte åbnes på værten.
+# Pantry alene på én port. Standard: kun fra maskinen selv, http://127.0.0.1:8000.
 #
-#   cp deploy/.env.example deploy/.env   # udfyld værdierne
-#   docker compose -f deploy/compose.yaml up -d --build
+#   cp deploy/.env.example deploy/.env   # sæt mindst PANTRY_TOKEN
+#   docker compose -f deploy/compose.yaml up -d
+#
+# Adgang fra andre enheder: brug Tailscale (compose.tailscale.yaml) eller en reverse proxy med
+# HTTPS foran denne port (se docs/self-hosting.md). Sæt kun PANTRY_BIND=0.0.0.0, hvis du ved,
+# at porten ikke kan nås fra internettet. Tokenet sendes ellers i klartekst over HTTP.
 
 name: pantry-mcp
 
 services:
-  tailscale:
-    image: tailscale/tailscale:stable
-    hostname: ${TS_HOSTNAME:-pantry}
-    environment:
-      TS_AUTHKEY: ${TS_AUTHKEY:?Sæt TS_AUTHKEY i deploy/.env}
-      TS_STATE_DIR: /var/lib/tailscale
-      TS_SERVE_CONFIG: /config/serve.json
-      TS_USERSPACE: "true"
-    volumes:
-      - tailscale-state:/var/lib/tailscale
-      - ./serve.json:/config/serve.json:ro
-    restart: unless-stopped
-
   pantry:
-    build:
-      context: ..
-    image: pantry-mcp:latest
-    # Deler netværk med sidecaren: Tailscale Serve proxyer til 127.0.0.1:8000.
-    network_mode: service:tailscale
-    depends_on:
-      - tailscale
+    image: ghcr.io/inumineq/pantry-mcp:${PANTRY_VERSION:-latest}
+    # Byg selv fra en klon af repoet i stedet: fjern image-linjen og brug
+    #   build:
+    #     context: ..
+    ports:
+      - "${PANTRY_BIND:-127.0.0.1}:${PANTRY_PUBLISH_PORT:-8000}:8000"
     environment:
       PANTRY_TOKEN: ${PANTRY_TOKEN:?Sæt PANTRY_TOKEN i deploy/.env}
-      PANTRY_HOST: 127.0.0.1
-      PANTRY_PORT: "8000"
       OFF_LOOKUP: ${OFF_LOOKUP:-true}
     volumes:
       - pantry-data:/data
     restart: unless-stopped
 
 volumes:
-  tailscale-state:
   pantry-data:
