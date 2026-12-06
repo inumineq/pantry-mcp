@@ -39,4 +39,6 @@ def test_fts_indexes_products_and_name_aliases(conn):
 
 
 async def test_server_builds(server):
-    assert await server.list_tools() == []
+    names = {t.name for t in await server.list_tools()}
+    assert names == {"list_locations", "list_stock", "search_stock", "get_expiring", "add_stock",
+                     "consume_stock", "adjust_stock", "move_stock", "discard_stock"}
