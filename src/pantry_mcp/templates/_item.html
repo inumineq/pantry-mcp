@@ -1,0 +1,40 @@
+{% set f = freshness(item) %}
+<article class="card item state-{{ f.state }}" id="item-{{ item.id }}">
+  <div class="item-head">
+    <span class="dot" aria-hidden="true"></span>
+    <div class="grow">
+      <h3>{{ item.product }}</h3>
+      <p class="meta"><strong>{{ item.quantity|num }} {{ item.unit }}</strong>{% if item.label_code %} · {{ item.label_code }}{% endif %}{% if item.reserved %} · {{ item.reserved|num }} reserveret{% endif %}</p>
+      <p class="label">{{ f.label }}</p>
+    </div>
+  </div>
+  {% if notice %}<p class="notice" role="status">{{ notice }}</p>{% endif %}
+  {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+  <div class="actions">
+    <form method="post" action="/app/vare/{{ item.id }}/brugt" hx-post="/app/vare/{{ item.id }}/brugt" hx-target="#item-{{ item.id }}" hx-swap="outerHTML">
+      <button class="primary">Brugt</button>
+    </form>
+    <form method="post" action="/app/vare/{{ item.id }}/halvt" hx-post="/app/vare/{{ item.id }}/halvt" hx-target="#item-{{ item.id }}" hx-swap="outerHTML">
+      <button>Halvt</button>
+    </form>
+  </div>
+  <details class="more">
+    <summary>Flyt eller kassér</summary>
+    <form class="inline" method="post" action="/app/vare/{{ item.id }}/flyt" hx-post="/app/vare/{{ item.id }}/flyt" hx-target="#item-{{ item.id }}" hx-swap="outerHTML">
+      <label>Flyt til
+        <select name="to_location">
+          {% for z in zones if z.name != item.location %}<option value="{{ z.id }}">{{ z.name }}</option>{% endfor %}
+        </select>
+      </label>
+      <button>Flyt</button>
+    </form>
+    <form class="inline" method="post" action="/app/vare/{{ item.id }}/kasser" hx-post="/app/vare/{{ item.id }}/kasser" hx-target="#item-{{ item.id }}" hx-swap="outerHTML">
+      <label>Kassér fordi
+        <select name="reason">
+          {% for r in discard_reasons %}<option>{{ r }}</option>{% endfor %}
+        </select>
+      </label>
+      <button class="danger">Kassér</button>
+    </form>
+  </details>
+</article>

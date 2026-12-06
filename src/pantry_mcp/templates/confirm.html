@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Bekræft{% endblock %}
+{% block main %}
+<h1>Bekræft forbrug</h1>
+{% for q in questions %}
+<article class="card question">
+  <p class="question-text">{{ q.question }}</p>
+  <form method="post" action="/app/bekraeft/{{ q.assumption_id }}/ja">
+    <button class="primary wide">Ja, {{ q.assumed|num }}{% if q.unit != 'stk' %} {{ q.unit }}{% endif %}</button>
+  </form>
+  <form class="inline" method="post" action="/app/bekraeft/{{ q.assumption_id }}/maengde">
+    <label>Anden mængde
+      <input name="quantity" inputmode="decimal" required placeholder="{{ q.assumed|num }}">
+    </label>
+    <button>Gem</button>
+  </form>
+  <form method="post" action="/app/ret/{{ q.meal_id }}/ikke-lavet">
+    <button class="wide">{{ q.meal }} blev ikke lavet</button>
+  </form>
+</article>
+{% else %}
+<section class="card"><p class="muted">Ingen spørgsmål lige nu.</p></section>
+{% endfor %}
+{% if remaining %}<p class="muted">{{ remaining }} spørgsmål mere venter.</p>{% endif %}
+{% endblock %}

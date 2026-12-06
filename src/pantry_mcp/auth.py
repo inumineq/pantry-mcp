@@ -1,0 +1,434 @@
+"""Adgang: OAuth 2.1 med én bruger til `/mcp`, fælles bearer-tjek og nøglen bag appens login-cookie.
+
+OAuth gør, at claude.ai og Claude Desktop kan forbinde som custom connector.
+
+SDK'et leverer endpoints og protokoltjek (`create_auth_routes`): metadata, dynamisk
+klientregistrering (`/register`), `/authorize` med PKCE (S256), `/token` og `/revoke`. Denne
+provider leverer lagringen i SQLite og login-trinnet:
+
+1. `/authorize` validerer klient, eksakt redirect-URI og PKCE og kalder `authorize`, som gemmer
+   anmodningen i hukommelsen (10 min) og sender brugeren til `/login`.
+2. `/login` er en HTML-formular uden JavaScript. Den rigtige adgangskode (`PANTRY_OAUTH_PASSWORD`,
+   kun gemt som scrypt-hash) giver en engangskode (5 min), og browseren sendes til redirect-URI'en.
+3. `/token` veksler koden (med PKCE-verifier) til et adgangstoken (1 time) og et refresh-token
+   (30 dage). Refresh roterer begge. Koder og tokens gemmes kun som SHA-256.
+
+Udløb er Unix-sekunder fra `time.time()`, fordi SDK'et sammenligner med det. Ingen tokens logges.
+
+Fælles for API'et og appen: `bearer_ok` (statisk token eller OAuth-adgangstoken) og
+`PantryOAuthProvider.check_password` (adgangskoden med spærring efter for mange forkerte forsøg).
+Appens cookie er afledt af `app_session_key`, som `revoke_all` skifter.
+"""
+
+import hashlib
+import hmac
+import html
+import secrets
+import sqlite3
+import time
+from collections import deque
+from dataclasses import dataclass
+from datetime import timedelta
+from typing import Any, Literal
+
+import anyio
+from mcp.server.auth.provider import (
+    AccessToken,
+    AuthorizationCode,
+    AuthorizationParams,
+    AuthorizeError,
+    RefreshToken,
+    RegistrationError,
+    TokenError,
+    construct_redirect_uri,
+)
+from mcp.server.auth.routes import build_resource_metadata_url, create_auth_routes, create_protected_resource_routes
+from mcp.server.auth.settings import AuthSettings, ClientRegistrationOptions, RevocationOptions
+from mcp.shared.auth import OAuthClientInformationFull, OAuthToken
+from starlette.requests import Request
+from starlette.responses import HTMLResponse, RedirectResponse, Response
+from starlette.routing import Route
+
+from pantry_mcp import clock
+from pantry_mcp.config import PasswordHash, Settings
+from pantry_mcp.services.tx import transaction
+
+SCOPE = "pantry"
+LOGIN_PATH = "/login"
+CODE_TTL = 5 * 60
+ACCESS_TTL = 60 * 60
+REFRESH_TTL = 30 * 24 * 60 * 60
+LOGIN_TTL = 10 * 60
+MAX_PENDING = 50
+MAX_FAILURES = 10  # forkerte adgangskoder pr. FAILURE_WINDOW, før login spærres midlertidigt
+FAILURE_WINDOW = 15 * 60
+UNUSED_CLIENT_TTL = 24 * 60 * 60  # registrerede klienter uden tokens ryddes efter et døgn
+LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "[::1]", "::1"})
+LOCKED_MESSAGE = "For mange forkerte forsøg. Vent et kvarter."
+WRONG_MESSAGE = "Forkert adgangskode."
+
+
+PasswordCheck = Literal["ok", "wrong", "locked"]
+
+
+def _digest(value: str) -> str:
+    return hashlib.sha256(value.encode()).hexdigest()
+
+
+async def bearer_ok(header: str | None, token: str | None, oauth: "PantryOAuthProvider | None") -> bool:
+    """`Authorization: Bearer …` med det statiske token (sammenlignet i konstant tid) eller et OAuth-adgangstoken."""
+    scheme, _, supplied = (header or "").partition(" ")
+    supplied = supplied.strip()
+    if scheme.lower() != "bearer" or not supplied:
+        return False
+    if token is not None and hmac.compare_digest(supplied.encode(), token.encode()):
+        return True
+    return oauth is not None and await oauth.verify(supplied)
+
+
+@dataclass
+class _Pending:
+    client_id: str
+    client_name: str
+    params: AuthorizationParams
+    expires_at: float
+
+
+class PantryOAuthProvider:
+    """`OAuthAuthorizationServerProvider` for én bruger. Al databaseadgang sker under appens databaselås."""
+
+    def __init__(self, conn: sqlite3.Connection, lock: anyio.Lock, password: PasswordHash, public_url: str) -> None:
+        self.conn = conn
+        self.lock = lock
+        self.password = password
+        self.settings = AuthSettings(
+            issuer_url=public_url,
+            resource_server_url=f"{public_url}/mcp",
+            client_registration_options=ClientRegistrationOptions(
+                enabled=True, valid_scopes=[SCOPE], default_scopes=[SCOPE]
+            ),
+            revocation_options=RevocationOptions(enabled=True),
+            validate_token_resource=True,
+        )
+        self.issuer = str(self.settings.issuer_url)
+        self.resource = str(self.settings.resource_server_url)
+        self.www_authenticate = (
+            f'Bearer resource_metadata="{build_resource_metadata_url(self.settings.resource_server_url)}"'
+        )
+        self._pending: dict[str, _Pending] = {}
+        self._failures: deque[float] = deque()
+        self._routes = self._build_routes()
+        self.open_paths = frozenset(r.path for r in self._routes)
+
+    # --- integration med appen ---------------------------------------------------------
+
+    def routes(self) -> list[Route]:
+        return list(self._routes)
+
+    def is_open(self, path: str) -> bool:
+        """OAuth-endpoints og al discovery under `/.well-known/` kræver ikke token."""
+        return path in self.open_paths or path.startswith("/.well-known/")
+
+    async def verify(self, token: str) -> bool:
+        """Gyldigt, uudløbet adgangstoken udstedt af denne server (til /mcp eller uden resource)."""
+        access = await self.load_access_token(token)
+        return access is not None and (access.resource is None or _same_url(access.resource, self.resource))
+
+    def _build_routes(self) -> list[Route]:
+        s = self.settings
+        routes = create_auth_routes(
+            provider=self,
+            issuer_url=s.issuer_url,
+            client_registration_options=s.client_registration_options,
+            revocation_options=s.revocation_options,
+        )
+        assert s.resource_server_url is not None
+        routes += create_protected_resource_routes(
+            resource_url=s.resource_server_url,
+            authorization_servers=[s.issuer_url],
+            scopes_supported=[SCOPE],
+            resource_name="Pantry MCP",
+        )
+        routes.append(Route(LOGIN_PATH, self.login, methods=["GET", "POST"]))
+        return routes
+
+    # --- klienter -----------------------------------------------------------------------
+
+    async def get_client(self, client_id: str) -> OAuthClientInformationFull | None:
+        async with self.lock:
+            row = self.conn.execute("SELECT info_json FROM oauth_clients WHERE client_id = ?", (client_id,)).fetchone()
+        return OAuthClientInformationFull.model_validate_json(row[0]) if row else None
+
+    async def register_client(self, client_info: OAuthClientInformationFull) -> None:
+        for uri in client_info.redirect_uris or []:
+            if not (uri.scheme == "https" or (uri.scheme == "http" and uri.host in LOOPBACK_HOSTS)):
+                raise RegistrationError("invalid_redirect_uri",
+                                        "Redirect-URI'en skal bruge https (eller http til localhost).")
+        cutoff = clock.iso(clock.now() - timedelta(seconds=UNUSED_CLIENT_TTL))
+        async with self.lock:
+            with transaction(self.conn):
+                self.conn.execute(
+                    """DELETE FROM oauth_clients WHERE created_at < ?
+                       AND client_id NOT IN (SELECT client_id FROM oauth_tokens)""",
+                    (cutoff,),
+                )
+                self.conn.execute(
+                    "INSERT INTO oauth_clients (client_id, info_json, created_at) VALUES (?, ?, ?)",
+                    (client_info.client_id, client_info.model_dump_json(), clock.iso(clock.now())),
+                )
+
+    # --- authorize og login --------------------------------------------------------------
+
+    async def authorize(self, client: OAuthClientInformationFull, params: AuthorizationParams) -> str:
+        if params.resource is not None and not _same_url(params.resource, self.resource):
+            raise AuthorizeError("invalid_target", "Ukendt resource. Brug serverens /mcp-URL.")
+        now = time.time()
+        for key in [k for k, p in self._pending.items() if p.expires_at < now]:
+            del self._pending[key]
+        while len(self._pending) >= MAX_PENDING:
+            del self._pending[next(iter(self._pending))]
+        request_id = secrets.token_urlsafe(32)
+        assert client.client_id is not None
+        self._pending[request_id] = _Pending(
+            client_id=client.client_id,
+            client_name=client.client_name or client.client_id,
+            params=params,
+            expires_at=now + LOGIN_TTL,
+        )
+        return construct_redirect_uri(f"{self.issuer.rstrip('/')}{LOGIN_PATH}", request=request_id)
+
+    async def login(self, request: Request) -> Response:
+        if request.method == "GET":
+            request_id = request.query_params.get("request", "")
+            pending = self._live_pending(request_id)
+            if pending is None:
+                return _page(_expired(), 400)
+            return _page(_form(request_id, pending), 200)
+
+        form = await request.form()
+        request_id = str(form.get("request", ""))
+        password = str(form.get("password", ""))
+        pending = self._live_pending(request_id)
+        if pending is None:
+            return _page(_expired(), 400)
+        check = await self.check_password(password)
+        del password
+        if check == "locked":
+            return _page(_form(request_id, pending, LOCKED_MESSAGE), 429)
+        if check == "wrong":
+            return _page(_form(request_id, pending, WRONG_MESSAGE), 401)
+
+        self._pending.pop(request_id, None)  # engangs: samme login-anmodning kan ikke bruges igen
+        code = secrets.token_urlsafe(32)
+        p = pending.params
+        async with self.lock:
+            self.conn.execute(
+                """INSERT INTO oauth_codes (code_hash, client_id, redirect_uri, redirect_uri_provided_explicitly,
+                                            code_challenge, scopes, resource, expires_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                (_digest(code), pending.client_id, str(p.redirect_uri), int(p.redirect_uri_provided_explicitly),
+                 p.code_challenge, " ".join(p.scopes or []), p.resource, time.time() + CODE_TTL),
+            )
+        target = construct_redirect_uri(str(p.redirect_uri), code=code, state=p.state, iss=self.issuer)
+        return RedirectResponse(target, status_code=303, headers={"Cache-Control": "no-store"})
+
+    def _live_pending(self, request_id: str) -> _Pending | None:
+        pending = self._pending.get(request_id) if request_id else None
+        if pending is None or pending.expires_at < time.time():
+            return None
+        return pending
+
+    async def check_password(self, password: str) -> PasswordCheck:
+        """Tjek adgangskoden. Bruges af OAuth-login og appens login, så de deler spærringen."""
+        if self._locked_out():
+            return "locked"
+        if await anyio.to_thread.run_sync(self.password.verify, password):
+            return "ok"
+        self._failures.append(time.time())
+        return "wrong"
+
+    def _locked_out(self) -> bool:
+        cutoff = time.time() - FAILURE_WINDOW
+        while self._failures and self._failures[0] < cutoff:
+            self._failures.popleft()
+        return len(self._failures) >= MAX_FAILURES
+
+    # --- koder og tokens -------------------------------------------------------------------
+
+    async def load_authorization_code(
+        self, client: OAuthClientInformationFull, authorization_code: str
+    ) -> AuthorizationCode | None:
+        async with self.lock:
+            row = self.conn.execute(
+                "SELECT * FROM oauth_codes WHERE code_hash = ? AND client_id = ?",
+                (_digest(authorization_code), client.client_id),
+            ).fetchone()
+        if row is None:
+            return None
+        return AuthorizationCode(
+            code=authorization_code,
+            scopes=row["scopes"].split(),
+            expires_at=row["expires_at"],
+            client_id=row["client_id"],
+            code_challenge=row["code_challenge"],
+            redirect_uri=row["redirect_uri"],
+            redirect_uri_provided_explicitly=bool(row["redirect_uri_provided_explicitly"]),
+            resource=row["resource"],
+        )
+
+    async def exchange_authorization_code(
+        self, client: OAuthClientInformationFull, authorization_code: AuthorizationCode
+    ) -> OAuthToken:
+        async with self.lock:
+            with transaction(self.conn):
+                deleted = self.conn.execute(
+                    "DELETE FROM oauth_codes WHERE code_hash = ? AND client_id = ?",
+                    (_digest(authorization_code.code), client.client_id),
+                ).rowcount
+                if deleted != 1:
+                    raise TokenError("invalid_grant", "Koden er allerede brugt eller ugyldig.")
+                self.conn.execute("DELETE FROM oauth_codes WHERE expires_at < ?", (time.time(),))
+                self.conn.execute("DELETE FROM oauth_tokens WHERE expires_at < ?", (int(time.time()),))
+                return self._issue(authorization_code.client_id, secrets.token_urlsafe(16),
+                                   authorization_code.scopes, authorization_code.resource)
+
+    async def load_refresh_token(self, client: OAuthClientInformationFull, refresh_token: str) -> RefreshToken | None:
+        row = await self._token_row(refresh_token, "refresh", client.client_id)
+        if row is None:
+            return None
+        return RefreshToken(token=refresh_token, client_id=row["client_id"], scopes=row["scopes"].split(),
+                            expires_at=row["expires_at"], resource=row["resource"])
+
+    async def exchange_refresh_token(
+        self, client: OAuthClientInformationFull, refresh_token: RefreshToken, scopes: list[str]
+    ) -> OAuthToken:
+        async with self.lock:
+            with transaction(self.conn):
+                row = self.conn.execute(
+                    "SELECT grant_id FROM oauth_tokens WHERE token_hash = ? AND kind = 'refresh' AND client_id = ?",
+                    (_digest(refresh_token.token), client.client_id),
+                ).fetchone()
+                if row is None:
+                    raise TokenError("invalid_grant", "Refresh-tokenet er brugt eller ugyldigt.")
+                # Rotation: det gamle par holder op med at virke, og et nyt udstedes i samme grant.
+                self.conn.execute("DELETE FROM oauth_tokens WHERE grant_id = ?", (row["grant_id"],))
+                return self._issue(refresh_token.client_id, row["grant_id"], scopes or refresh_token.scopes,
+                                   refresh_token.resource)
+
+    async def load_access_token(self, token: str) -> AccessToken | None:
+        row = await self._token_row(token, "access")
+        if row is None:
+            return None
+        return AccessToken(token=token, client_id=row["client_id"], scopes=row["scopes"].split(),
+                           expires_at=row["expires_at"], resource=row["resource"])
+
+    async def revoke_token(self, token: AccessToken | RefreshToken) -> None:
+        async with self.lock:
+            row = self.conn.execute("SELECT grant_id FROM oauth_tokens WHERE token_hash = ?",
+                                    (_digest(token.token),)).fetchone()
+            if row is not None:
+                self.conn.execute("DELETE FROM oauth_tokens WHERE grant_id = ?", (row["grant_id"],))
+
+    async def _token_row(self, token: str, kind: str, client_id: str | None = None) -> sqlite3.Row | None:
+        sql = "SELECT * FROM oauth_tokens WHERE token_hash = ? AND kind = ? AND expires_at > ?"
+        args: list[Any] = [_digest(token), kind, int(time.time())]
+        if client_id is not None:
+            sql += " AND client_id = ?"
+            args.append(client_id)
+        async with self.lock:
+            return self.conn.execute(sql, args).fetchone()
+
+    def _issue(self, client_id: str, grant_id: str, scopes: list[str], resource: str | None) -> OAuthToken:
+        """Indsæt et nyt adgangs- og refresh-token. Kaldes inde i en transaktion under låsen."""
+        access, refresh = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
+        now, created = int(time.time()), clock.iso(clock.now())
+        for value, kind, ttl in ((access, "access", ACCESS_TTL), (refresh, "refresh", REFRESH_TTL)):
+            self.conn.execute(
+                """INSERT INTO oauth_tokens (token_hash, kind, client_id, grant_id, scopes, resource, expires_at,
+                                             created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                (_digest(value), kind, client_id, grant_id, " ".join(scopes), resource, now + ttl, created),
+            )
+        return OAuthToken(access_token=access, token_type="Bearer", expires_in=ACCESS_TTL,
+                          refresh_token=refresh, scope=" ".join(scopes) or None)
+
+
+def build_oauth(settings: Settings, conn: sqlite3.Connection, lock: anyio.Lock) -> PantryOAuthProvider | None:
+    if not settings.oauth_enabled:
+        return None
+    assert settings.oauth_password is not None and settings.public_url is not None
+    return PantryOAuthProvider(conn, lock, settings.oauth_password, settings.public_url)
+
+
+# --- appens cookie-nøgle og tilbagekaldelse -----------------------------------------------
+
+
+def app_session_key(conn: sqlite3.Connection) -> bytes:
+    """Nøglen bag appens login-cookie. Oprettes ved første brug. Kaldes under databaselåsen."""
+    conn.execute("INSERT OR IGNORE INTO app_secret (id, session_key, created_at) VALUES (1, ?, ?)",
+                 (secrets.token_hex(32), clock.iso(clock.now())))
+    return bytes.fromhex(conn.execute("SELECT session_key FROM app_secret WHERE id = 1").fetchone()[0])
+
+
+def revoke_all(conn: sqlite3.Connection) -> dict[str, int]:
+    """Slet alle OAuth-grants (tokens og koder), og skift appens cookie-nøgle, så alle logges ud.
+
+    Virker også, mens serveren kører: den slår tokens og nøglen op ved hver request."""
+    with transaction(conn):
+        counts = {
+            "grants": conn.execute("SELECT COUNT(DISTINCT grant_id) FROM oauth_tokens").fetchone()[0],
+            "access_tokens": conn.execute("DELETE FROM oauth_tokens WHERE kind = 'access'").rowcount,
+            "refresh_tokens": conn.execute("DELETE FROM oauth_tokens WHERE kind = 'refresh'").rowcount,
+            "codes": conn.execute("DELETE FROM oauth_codes").rowcount,
+        }
+        conn.execute(
+            """INSERT INTO app_secret (id, session_key, created_at) VALUES (1, ?, ?)
+               ON CONFLICT (id) DO UPDATE SET session_key = excluded.session_key, created_at = excluded.created_at""",
+            (secrets.token_hex(32), clock.iso(clock.now())),
+        )
+    return counts
+
+
+def _same_url(a: str | None, b: str) -> bool:
+    return a is not None and a.rstrip("/") == b.rstrip("/")
+
+
+# --- login-side (ingen JavaScript) -------------------------------------------------------
+
+_CSS = """body{font-family:system-ui,sans-serif;max-width:26rem;margin:4rem auto;padding:0 1rem;color:#2b2b2b}
+h1{font-size:1.4rem}label{display:block;margin:1rem 0 .3rem}input[type=password]{width:100%;padding:.5rem;
+font-size:1rem;box-sizing:border-box}button{margin-top:1rem;padding:.5rem 1.2rem;font-size:1rem}
+.fejl{color:#a12a1f}.lille{color:#666;font-size:.9rem}"""
+
+
+def _page(body: str, status: int) -> HTMLResponse:
+    doc = (f'<!doctype html><html lang="da"><head><meta charset="utf-8"><meta name="viewport" '
+           f'content="width=device-width,initial-scale=1"><title>Pantry: log ind</title><style>{_CSS}</style>'
+           f"</head><body>{body}</body></html>")
+    headers = {
+        "Cache-Control": "no-store",
+        "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'",
+        "X-Frame-Options": "DENY",
+        "Referrer-Policy": "no-referrer",
+    }
+    return HTMLResponse(doc, status_code=status, headers=headers)
+
+
+def _form(request_id: str, pending: _Pending, error: str | None = None) -> str:
+    redirect = pending.params.redirect_uri
+    target = f"{redirect.scheme}://{redirect.host}" + (f":{redirect.port}" if redirect.port else "")
+    message = f'<p class="fejl">{html.escape(error)}</p>' if error else ""
+    return (
+        "<h1>Giv adgang til Pantry</h1>"
+        f"<p><strong>{html.escape(pending.client_name)}</strong> vil have adgang til husstandens lager. "
+        f'Du sendes tilbage til <span class="lille">{html.escape(target)}</span>.</p>'
+        f'{message}<form method="post" action="{LOGIN_PATH}">'
+        f'<input type="hidden" name="request" value="{html.escape(request_id)}">'
+        '<label for="password">Adgangskode</label>'
+        '<input id="password" type="password" name="password" autocomplete="current-password" required autofocus>'
+        "<button type=\"submit\">Log ind</button></form>"
+    )
+
+
+def _expired() -> str:
+    return ("<h1>Login-anmodningen er udløbet</h1>"
+            "<p>Start forbindelsen forfra fra Claude.</p>")

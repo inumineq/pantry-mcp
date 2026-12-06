@@ -1,0 +1,36 @@
+# Pantry alene på én port. Standard: kun fra maskinen selv, http://127.0.0.1:8000.
+#
+#   cp deploy/.env.example deploy/.env   # sæt mindst PANTRY_TOKEN
+#   docker compose -f deploy/compose.yaml up -d
+#
+# Adgang fra andre enheder: brug Tailscale (compose.tailscale.yaml eller tailscale serve på værten,
+# se docs/tailscale.md) eller en reverse proxy med HTTPS foran denne port (docs/self-hosting.md).
+# Sæt kun PANTRY_BIND=0.0.0.0, hvis du ved, at porten ikke kan nås fra internettet. Tokenet sendes
+# ellers i klartekst over HTTP.
+
+name: pantry-mcp
+
+services:
+  pantry:
+    image: ghcr.io/inumineq/pantry-mcp:${PANTRY_VERSION:-latest}
+    # Byg selv fra en klon af repoet i stedet: fjern image-linjen og brug
+    #   build:
+    #     context: ..
+    ports:
+      - "${PANTRY_BIND:-127.0.0.1}:${PANTRY_PUBLISH_PORT:-8000}:8000"
+    environment:
+      PANTRY_TOKEN: ${PANTRY_TOKEN:?Sæt PANTRY_TOKEN i deploy/.env}
+      OFF_LOOKUP: ${OFF_LOOKUP:-true}
+      # OAuth til claude.ai og Claude Desktop. Slås til, når begge er sat. Se docs/claude-ai.md.
+      PANTRY_PUBLIC_URL: ${PANTRY_PUBLIC_URL:-}
+      PANTRY_OAUTH_PASSWORD: ${PANTRY_OAUTH_PASSWORD:-}
+      # Pantry-appens adgang. Her kun token: none kræver PANTRY_HOST=127.0.0.1 (compose.tailscale.yaml).
+      PANTRY_APP_AUTH: ${PANTRY_APP_AUTH:-token}
+      # Tidszone til datoer og holdbarhed. Tom = Europe/Copenhagen.
+      PANTRY_TZ: ${PANTRY_TZ:-}
+    volumes:
+      - pantry-data:/data
+    restart: unless-stopped
+
+volumes:
+  pantry-data:

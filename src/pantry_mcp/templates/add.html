@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% block title %}Tilføj{% endblock %}
+{% block main %}
+<h1>Tilføj vare</h1>
+
+{% if added %}
+<p class="card notice" role="status">Lagt i {{ added.location }}: {{ added.quantity|num }} {{ added.unit }} {{ added.product }}.
+  <a href="/app/zone/{{ form.location or '' }}">Se zonen</a></p>
+{% endif %}
+{% if error %}<p class="card error" role="alert">{{ error }}</p>{% endif %}
+{% if candidates %}
+<div class="card choices">
+  {% for c in candidates %}
+  <form method="post" action="/app/tilfoej">
+    {% for key in ('quantity', 'unit', 'location', 'best_before', 'category', 'ean') %}
+    <input type="hidden" name="{{ key }}" value="{{ form[key] if form[key] is not none else '' }}">
+    {% endfor %}
+    <button name="name" value="{{ c.name }}" class="choice wide">{{ c.name }}{% if c.brand %} <small>{{ c.brand }}</small>{% endif %}</button>
+  </form>
+  {% endfor %}
+</div>
+{% endif %}
+
+<form id="add-form" class="card form" method="post" action="/app/tilfoej" autocomplete="off">
+  <div class="scan" data-scanner>
+    <button type="button" class="wide" data-scan-start>Scan stregkode</button>
+    <video data-scan-video playsinline muted hidden></video>
+    <p class="muted" data-scan-status role="status"></p>
+  </div>
+
+  <label>Vare
+    <input name="name" value="{{ form.name or '' }}" list="product-options" required
+           placeholder="Fx Letmælk" autocapitalize="sentences"
+           hx-get="/app/produkter" hx-trigger="input changed delay:250ms" hx-target="#product-options"
+           hx-swap="innerHTML">
+  </label>
+  <datalist id="product-options"></datalist>
+
+  <div class="pair">
+    <label>Mængde
+      <input name="quantity" value="{{ form.quantity or '1' }}" inputmode="decimal" required>
+    </label>
+    <label>Enhed
+      <input name="unit" value="{{ form.unit or 'stk' }}" list="unit-options">
+    </label>
+  </div>
+  <datalist id="unit-options">{% for u in units %}<option value="{{ u }}">{% endfor %}</datalist>
+
+  <fieldset class="zone-picker">
+    <legend>Zone</legend>
+    {% for z in zones %}
+    <label class="pill"><input type="radio" name="location" value="{{ z.id }}" required
+      {% if form.location == z.id or (not form.location and loop.first) %}checked{% endif %}> {{ z.name }}</label>
+    {% endfor %}
+  </fieldset>
+
+  <details {% if form.best_before or form.category %}open{% endif %}>
+    <summary>Holdbarhed og kategori</summary>
+    <label>Bedst før
+      <input type="date" name="best_before" value="{{ form.best_before or '' }}">
+    </label>
+    <label>Kategori
+      <input name="category" value="{{ form.category or '' }}" placeholder="Fx Mejeri">
+    </label>
+  </details>
+  <input type="hidden" name="ean" value="{{ form.ean or '' }}">
+
+  <button class="primary wide">Læg på lager</button>
+</form>
+{% endblock %}

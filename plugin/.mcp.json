@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "pantry": {
+      "command": "uvx",
+      "args": ["pantry-mcp"]
+    }
+  }
+}
