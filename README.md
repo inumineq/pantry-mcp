@@ -1,7 +1,7 @@
 # Pantry MCP
 
 En lokal, selvhostet MCP-server, der holder styr på husstandens lager: køleskab, fryser,
-skabe og lager. Claude, et web-dashboard og andre MCP-servere læser og skriver de samme data.
+skabe og lager. Claude, Pantry-appen og andre MCP-servere læser og skriver de samme data.
 
 > Status: under udvikling. Fase 1 (kerne og MCP) er i gang.
 
@@ -15,27 +15,41 @@ skabe og lager. Claude, et web-dashboard og andre MCP-servere læser og skriver 
 ## Installation
 
 Pantry er et program, du selv installerer og kører. Der er ingen fælles tjeneste og ingen konto.
+Vælg den vej, der passer dig. Ingen af dem er påkrævet, og de kan kombineres.
 
-Hurtigst: lokalt over stdio med Claude Code eller Claude Desktop. Kræver
-[uv](https://docs.astral.sh/uv/getting-started/installation/).
+| Vej | Hvad du får | Vejledning |
+| --- | --- | --- |
+| Lokalt over stdio | Claude Code eller Claude Desktop på én computer. Intet netværk. | [self-hosting.md, A](docs/self-hosting.md#a-lokalt-over-stdio) |
+| Docker Compose | Én server til husstanden på en maskine, der altid er tændt. | [self-hosting.md, B](docs/self-hosting.md#b-docker-compose-på-en-hjemmeserver) |
+| Tailscale | Telefoner og computere når serveren over HTTPS, kun på dit tailnet. | [tailscale.md](docs/tailscale.md) |
+| claude.ai | Pantry som connector i claude.ai på web og i mobilappen. Serveren skal være offentlig. | [claude-ai.md](docs/claude-ai.md) |
+
+Lokalt over stdio kræver [uv](https://docs.astral.sh/uv/getting-started/installation/):
 
 ```bash
 claude mcp add --scope user pantry -- uvx pantry-mcp
 ```
 
-Til hele husstanden på en hjemmeserver:
+Med Docker Compose:
 
 ```bash
 cp deploy/.env.example deploy/.env             # sæt PANTRY_TOKEN
 docker compose -f deploy/compose.yaml up -d    # Pantry på 127.0.0.1:8000
 ```
 
-[docs/self-hosting.md](docs/self-hosting.md) beskriver alle fire veje (stdio, Docker Compose,
-Tailscale og egen reverse proxy) samt backup, opdatering, eksport og afinstallation.
-Env-variablerne står i [docs/configuration.md](docs/configuration.md).
+Backup, opdatering, eksport, afinstallation og egen reverse proxy står i
+[docs/self-hosting.md](docs/self-hosting.md). Env-variablerne står i
+[docs/configuration.md](docs/configuration.md).
 
 Standardzonerne er Køleskab, Fryser, Skab og Lager. Bed Claude om at omdøbe eller tilføje zoner,
 så de passer til dit hjem.
+
+## Pantry-appen
+
+Serveren leverer også Pantry-appen: en webapp på `/app/`, som du kan lægge på telefonens
+hjemmeskærm (ingen App Store). Med den registrerer du varer, scanner stregkoder, tæller op, ser
+indkøbslisten og svarer på madplanens spørgsmål uden at åbne Claude. Andre i husstanden får adgang
+med et login-link. Se [docs/app.md](docs/app.md).
 
 ## Virker alene. Bedre sammen.
 
@@ -44,7 +58,7 @@ Pantry er ikke tilknyttet dem.
 
 | Niveau | Installeret | Hvad du får |
 | --- | --- | --- |
-| 0 · Alene | Pantry | Lager, holdbarhed, baseline, madplan, dashboard |
+| 0 · Alene | Pantry | Lager, holdbarhed, baseline, madplan, Pantry-appen |
 | 1 · Med [HandleMCP](https://handlemcp.dk) | Pantry + HandleMCP | Automatisk import af nemlig- og BilkaToGo-ordrer, indkøbsforslag i kurven |
 | 2 · Med [BankMCP](https://bankmcp.dk) | Pantry + BankMCP | Køb i fysiske butikker følges, madspild i kroner |
 
