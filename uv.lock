@@ -559,9 +559,14 @@ wheels = [
 name = "pantry-mcp"
 source = { editable = "." }
 dependencies = [
+    { name = "anyio" },
     { name = "fastapi" },
+    { name = "httpx2" },
     { name = "jinja2" },
     { name = "mcp" },
+    { name = "pydantic" },
+    { name = "python-multipart" },
+    { name = "starlette" },
     { name = "uvicorn" },
 ]
 
@@ -575,9 +580,14 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "anyio", specifier = ">=4.9" },
     { name = "fastapi", specifier = ">=0.115" },
+    { name = "httpx2", specifier = ">=2.10" },
     { name = "jinja2", specifier = ">=3.1" },
     { name = "mcp", specifier = ">=2.3,<3" },
+    { name = "pydantic", specifier = ">=2.12" },
+    { name = "python-multipart", specifier = ">=0.0.18" },
+    { name = "starlette", specifier = ">=1.6" },
     { name = "uvicorn", specifier = ">=0.30" },
 ]
 
