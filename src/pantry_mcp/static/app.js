@@ -1,4 +1,4 @@
-// Små hjælpere til dashboardet. Event delegation, så det også virker efter HTMX-skift af siden.
+// Små hjælpere til appen. Event delegation, så det også virker efter HTMX-skift af siden.
 "use strict";
 
 document.addEventListener("click", async (event) => {

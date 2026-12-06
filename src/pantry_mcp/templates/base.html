@@ -19,20 +19,20 @@
 </head>
 <body class="{% if kiosk %}kiosk{% endif %}" hx-boost="true">
   <header class="top">
-    {% block header %}<a class="brand" href="/dashboard/">Pantry</a>{% endblock %}
+    {% block header %}<a class="brand" href="/app/">Pantry</a>{% endblock %}
   </header>
   <main id="main">
     {% block main %}{% endblock %}
   </main>
-  {% if not kiosk %}
+  {% block nav %}{% if not kiosk %}
   {% set here = request.url.path %}
   <nav class="tabs" aria-label="Hovedmenu">
-    <a href="/dashboard/" {% if here == '/dashboard/' or here.startswith('/dashboard/zone') %}aria-current="page"{% endif %}>Oversigt</a>
-    <a href="/dashboard/tilfoej" {% if here.startswith('/dashboard/tilfoej') %}aria-current="page"{% endif %}>Tilføj</a>
-    <a href="/dashboard/indkoeb" {% if here.startswith('/dashboard/indkoeb') %}aria-current="page"{% endif %}>Indkøb</a>
-    <a href="/dashboard/bekraeft" {% if here.startswith('/dashboard/bekraeft') %}aria-current="page"{% endif %}>Bekræft</a>
-    <a href="/dashboard/optaelling" {% if here.startswith('/dashboard/optaelling') %}aria-current="page"{% endif %}>Optæl</a>
+    <a href="/app/" {% if here == '/app/' or here.startswith('/app/zone') %}aria-current="page"{% endif %}>Oversigt</a>
+    <a href="/app/tilfoej" {% if here.startswith('/app/tilfoej') %}aria-current="page"{% endif %}>Tilføj</a>
+    <a href="/app/indkoeb" {% if here.startswith('/app/indkoeb') %}aria-current="page"{% endif %}>Indkøb</a>
+    <a href="/app/bekraeft" {% if here.startswith('/app/bekraeft') %}aria-current="page"{% endif %}>Bekræft</a>
+    <a href="/app/optaelling" {% if here.startswith('/app/optaelling') %}aria-current="page"{% endif %}>Optæl</a>
   </nav>
-  {% endif %}
+  {% endif %}{% endblock %}
 </body>
 </html>

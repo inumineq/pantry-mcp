@@ -5,13 +5,13 @@
 
 {% if added %}
 <p class="card notice" role="status">Lagt i {{ added.location }}: {{ added.quantity|num }} {{ added.unit }} {{ added.product }}.
-  <a href="/dashboard/zone/{{ form.location or '' }}">Se zonen</a></p>
+  <a href="/app/zone/{{ form.location or '' }}">Se zonen</a></p>
 {% endif %}
 {% if error %}<p class="card error" role="alert">{{ error }}</p>{% endif %}
 {% if candidates %}
 <div class="card choices">
   {% for c in candidates %}
-  <form method="post" action="/dashboard/tilfoej">
+  <form method="post" action="/app/tilfoej">
     {% for key in ('quantity', 'unit', 'location', 'best_before', 'category', 'ean') %}
     <input type="hidden" name="{{ key }}" value="{{ form[key] if form[key] is not none else '' }}">
     {% endfor %}
@@ -21,7 +21,7 @@
 </div>
 {% endif %}
 
-<form id="add-form" class="card form" method="post" action="/dashboard/tilfoej" autocomplete="off">
+<form id="add-form" class="card form" method="post" action="/app/tilfoej" autocomplete="off">
   <div class="scan" data-scanner>
     <button type="button" class="wide" data-scan-start>Scan stregkode</button>
     <video data-scan-video playsinline muted hidden></video>
@@ -31,7 +31,7 @@
   <label>Vare
     <input name="name" value="{{ form.name or '' }}" list="product-options" required
            placeholder="Fx Letmælk" autocapitalize="sentences"
-           hx-get="/dashboard/produkter" hx-trigger="input changed delay:250ms" hx-target="#product-options"
+           hx-get="/app/produkter" hx-trigger="input changed delay:250ms" hx-target="#product-options"
            hx-swap="innerHTML">
   </label>
   <datalist id="product-options"></datalist>

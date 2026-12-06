@@ -7,6 +7,7 @@ from contextlib import asynccontextmanager
 
 import httpx2
 
+from pantry_mcp import auth
 from pantry_mcp.app import create_app
 from pantry_mcp.services import meals
 from pantry_mcp.services.stock import replay_quantity
@@ -86,7 +87,7 @@ async def test_writes_go_through_services_and_the_event_log(settings, frozen_now
         conn = application.state.conn
         assert replay_quantity(conn, item_id) == 0
         sources = {(r["source"], r["actor"]) for r in conn.execute("SELECT source, actor FROM stock_events")}
-        assert sources == {("dashboard", "api")}
+        assert sources == {("app", "api")}
 
 
 async def test_ambiguous_gives_409_and_pantry_error_400(settings, frozen_now):
@@ -146,7 +147,7 @@ async def test_confirm_correction_logs_the_rest_source_and_actor(settings, froze
                                json={"assumption_id": question["assumption_id"], "actual_quantity": 4})
         assert resp.status_code == 200, resp.text
         last = (await http.get("/api/v1/events", params={"stock_item_id": egg_id, "limit": 1})).json()["events"][0]
-        assert (last["type"], last["delta"], last["source"], last["actor"]) == ("adjusted", 2, "dashboard", "api")
+        assert (last["type"], last["delta"], last["source"], last["actor"]) == ("adjusted", 2, "app", "api")
 
 
 async def test_event_log_filters_and_paginates(settings, frozen_now):
@@ -172,11 +173,12 @@ async def test_event_log_filters_and_paginates(settings, frozen_now):
         assert (await http.get("/api/v1/events", params={"type": "stjålet"})).status_code == 422
 
 
-async def test_export_json_has_all_domain_tables_but_no_oauth(settings, frozen_now):
+async def test_export_json_has_all_domain_tables_but_no_secrets(settings, frozen_now):
     async with running(settings) as (application, http):
         await add(http, MILK)
         application.state.conn.execute(
             "INSERT INTO oauth_clients (client_id, info_json, created_at) VALUES ('c', '{}', 'x')")
+        auth.app_session_key(application.state.conn)
         resp = await http.get("/api/v1/export", params={"format": "json"})
         assert resp.status_code == 200
         assert "attachment" in resp.headers["content-disposition"]
@@ -184,7 +186,7 @@ async def test_export_json_has_all_domain_tables_but_no_oauth(settings, frozen_n
         for name in ("locations", "products", "stock_items", "stock_events", "baseline", "imports", "aliases",
                      "meal_plans", "meals", "meal_ingredients", "consumption_assumptions", "schema_version"):
             assert name in tables
-        assert not [t for t in tables if t.startswith(("oauth_", "product_search", "sqlite_"))]
+        assert not [t for t in tables if t.startswith(("oauth_", "app_secret", "product_search", "sqlite_"))]
         assert tables["stock_items"][0]["quantity"] == 2
         assert len(tables["locations"]) == 4
 

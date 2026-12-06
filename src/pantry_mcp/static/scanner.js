@@ -1,5 +1,5 @@
 // Stregkodescanner til "Tilføj": BarcodeDetector, hvor browseren har den, ellers ZXing (vendoreret).
-// Kameraet kræver HTTPS eller localhost. Fundet EAN slås op via /dashboard/ean/<ean>.
+// Kameraet kræver HTTPS eller localhost. Fundet EAN slås op via /app/ean/<ean>.
 "use strict";
 
 (() => {
@@ -58,7 +58,7 @@
     form.elements.ean.value = ean;
     status.textContent = `Stregkode ${ean}. Slår op …`;
     try {
-      const resp = await fetch(`/dashboard/ean/${encodeURIComponent(ean)}`, { credentials: "same-origin" });
+      const resp = await fetch(`/app/ean/${encodeURIComponent(ean)}`, { credentials: "same-origin" });
       const data = await resp.json();
       if (!data.found) {
         status.textContent = `Stregkode ${ean} er ukendt. Skriv navnet; næste gang genkendes den.`;

@@ -5,16 +5,16 @@
 {% for q in questions %}
 <article class="card question">
   <p class="question-text">{{ q.question }}</p>
-  <form method="post" action="/dashboard/bekraeft/{{ q.assumption_id }}/ja">
+  <form method="post" action="/app/bekraeft/{{ q.assumption_id }}/ja">
     <button class="primary wide">Ja, {{ q.assumed|num }}{% if q.unit != 'stk' %} {{ q.unit }}{% endif %}</button>
   </form>
-  <form class="inline" method="post" action="/dashboard/bekraeft/{{ q.assumption_id }}/maengde">
+  <form class="inline" method="post" action="/app/bekraeft/{{ q.assumption_id }}/maengde">
     <label>Anden mængde
       <input name="quantity" inputmode="decimal" required placeholder="{{ q.assumed|num }}">
     </label>
     <button>Gem</button>
   </form>
-  <form method="post" action="/dashboard/ret/{{ q.meal_id }}/ikke-lavet">
+  <form method="post" action="/app/ret/{{ q.meal_id }}/ikke-lavet">
     <button class="wide">{{ q.meal }} blev ikke lavet</button>
   </form>
 </article>

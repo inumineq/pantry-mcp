@@ -45,7 +45,7 @@ CREATE TABLE stock_events (
     stock_item_id  INTEGER NOT NULL REFERENCES stock_items(id),
     type           TEXT NOT NULL CHECK (type IN ('added', 'consumed', 'moved', 'adjusted', 'discarded')),
     delta          REAL NOT NULL DEFAULT 0,
-    source         TEXT NOT NULL CHECK (source IN ('mcp', 'dashboard', 'import', 'scan', 'assumption')),
+    source         TEXT NOT NULL CHECK (source IN ('mcp', 'app', 'import', 'scan', 'assumption')),
     actor          TEXT,
     reason         TEXT,
     meta_json      TEXT,                          -- fx {"from_location_id":1,"to_location_id":2}
@@ -90,7 +90,7 @@ CREATE TABLE meal_plans (
     title       TEXT NOT NULL,
     start_date  TEXT NOT NULL,
     end_date    TEXT NOT NULL,
-    source      TEXT NOT NULL CHECK (source IN ('chat', 'dashboard')),
+    source      TEXT NOT NULL CHECK (source IN ('chat', 'app')),
     created_at  TEXT NOT NULL
 );
 

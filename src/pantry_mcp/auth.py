@@ -1,4 +1,6 @@
-"""OAuth 2.1 med én bruger til `/mcp`, så claude.ai og Claude Desktop kan forbinde som custom connector.
+"""Adgang: OAuth 2.1 med én bruger til `/mcp`, fælles bearer-tjek og nøglen bag appens login-cookie.
+
+OAuth gør, at claude.ai og Claude Desktop kan forbinde som custom connector.
 
 SDK'et leverer endpoints og protokoltjek (`create_auth_routes`): metadata, dynamisk
 klientregistrering (`/register`), `/authorize` med PKCE (S256), `/token` og `/revoke`. Denne
@@ -12,9 +14,14 @@ provider leverer lagringen i SQLite og login-trinnet:
    (30 dage). Refresh roterer begge. Koder og tokens gemmes kun som SHA-256.
 
 Udløb er Unix-sekunder fra `time.time()`, fordi SDK'et sammenligner med det. Ingen tokens logges.
+
+Fælles for API'et og appen: `bearer_ok` (statisk token eller OAuth-adgangstoken) og
+`PantryOAuthProvider.check_password` (adgangskoden med spærring efter for mange forkerte forsøg).
+Appens cookie er afledt af `app_session_key`, som `revoke_all` skifter.
 """
 
 import hashlib
+import hmac
 import html
 import secrets
 import sqlite3
@@ -22,7 +29,7 @@ import time
 from collections import deque
 from dataclasses import dataclass
 from datetime import timedelta
-from typing import Any
+from typing import Any, Literal
 
 import anyio
 from mcp.server.auth.provider import (
@@ -57,10 +64,26 @@ MAX_FAILURES = 10  # forkerte adgangskoder pr. FAILURE_WINDOW, før login spærr
 FAILURE_WINDOW = 15 * 60
 UNUSED_CLIENT_TTL = 24 * 60 * 60  # registrerede klienter uden tokens ryddes efter et døgn
 LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "[::1]", "::1"})
+LOCKED_MESSAGE = "For mange forkerte forsøg. Vent et kvarter."
+WRONG_MESSAGE = "Forkert adgangskode."
+
+
+PasswordCheck = Literal["ok", "wrong", "locked"]
 
 
 def _digest(value: str) -> str:
     return hashlib.sha256(value.encode()).hexdigest()
+
+
+async def bearer_ok(header: str | None, token: str | None, oauth: "PantryOAuthProvider | None") -> bool:
+    """`Authorization: Bearer …` med det statiske token (sammenlignet i konstant tid) eller et OAuth-adgangstoken."""
+    scheme, _, supplied = (header or "").partition(" ")
+    supplied = supplied.strip()
+    if scheme.lower() != "bearer" or not supplied:
+        return False
+    if token is not None and hmac.compare_digest(supplied.encode(), token.encode()):
+        return True
+    return oauth is not None and await oauth.verify(supplied)
 
 
 @dataclass
@@ -188,13 +211,12 @@ class PantryOAuthProvider:
         pending = self._live_pending(request_id)
         if pending is None:
             return _page(_expired(), 400)
-        if self._locked_out():
-            return _page(_form(request_id, pending, "For mange forkerte forsøg. Vent et kvarter."), 429)
-        ok = await anyio.to_thread.run_sync(self.password.verify, password)
+        check = await self.check_password(password)
         del password
-        if not ok:
-            self._failures.append(time.time())
-            return _page(_form(request_id, pending, "Forkert adgangskode."), 401)
+        if check == "locked":
+            return _page(_form(request_id, pending, LOCKED_MESSAGE), 429)
+        if check == "wrong":
+            return _page(_form(request_id, pending, WRONG_MESSAGE), 401)
 
         self._pending.pop(request_id, None)  # engangs: samme login-anmodning kan ikke bruges igen
         code = secrets.token_urlsafe(32)
@@ -215,6 +237,15 @@ class PantryOAuthProvider:
         if pending is None or pending.expires_at < time.time():
             return None
         return pending
+
+    async def check_password(self, password: str) -> PasswordCheck:
+        """Tjek adgangskoden. Bruges af OAuth-login og appens login, så de deler spærringen."""
+        if self._locked_out():
+            return "locked"
+        if await anyio.to_thread.run_sync(self.password.verify, password):
+            return "ok"
+        self._failures.append(time.time())
+        return "wrong"
 
     def _locked_out(self) -> bool:
         cutoff = time.time() - FAILURE_WINDOW
@@ -326,6 +357,35 @@ def build_oauth(settings: Settings, conn: sqlite3.Connection, lock: anyio.Lock) 
         return None
     assert settings.oauth_password is not None and settings.public_url is not None
     return PantryOAuthProvider(conn, lock, settings.oauth_password, settings.public_url)
+
+
+# --- appens cookie-nøgle og tilbagekaldelse -----------------------------------------------
+
+
+def app_session_key(conn: sqlite3.Connection) -> bytes:
+    """Nøglen bag appens login-cookie. Oprettes ved første brug. Kaldes under databaselåsen."""
+    conn.execute("INSERT OR IGNORE INTO app_secret (id, session_key, created_at) VALUES (1, ?, ?)",
+                 (secrets.token_hex(32), clock.iso(clock.now())))
+    return bytes.fromhex(conn.execute("SELECT session_key FROM app_secret WHERE id = 1").fetchone()[0])
+
+
+def revoke_all(conn: sqlite3.Connection) -> dict[str, int]:
+    """Slet alle OAuth-grants (tokens og koder), og skift appens cookie-nøgle, så alle logges ud.
+
+    Virker også, mens serveren kører: den slår tokens og nøglen op ved hver request."""
+    with transaction(conn):
+        counts = {
+            "grants": conn.execute("SELECT COUNT(DISTINCT grant_id) FROM oauth_tokens").fetchone()[0],
+            "access_tokens": conn.execute("DELETE FROM oauth_tokens WHERE kind = 'access'").rowcount,
+            "refresh_tokens": conn.execute("DELETE FROM oauth_tokens WHERE kind = 'refresh'").rowcount,
+            "codes": conn.execute("DELETE FROM oauth_codes").rowcount,
+        }
+        conn.execute(
+            """INSERT INTO app_secret (id, session_key, created_at) VALUES (1, ?, ?)
+               ON CONFLICT (id) DO UPDATE SET session_key = excluded.session_key, created_at = excluded.created_at""",
+            (secrets.token_hex(32), clock.iso(clock.now())),
+        )
+    return counts
 
 
 def _same_url(a: str | None, b: str) -> bool:

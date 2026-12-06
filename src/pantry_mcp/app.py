@@ -12,7 +12,6 @@ transaktion, eller læsning af data, som en `dry_run` ruller tilbage). Derfor se
 adgang til forbindelsen med én lås: MCP-kald via `serialize_db_access`, REST via `db_conn`.
 """
 
-import hmac
 import json
 import logging
 import sqlite3
@@ -31,8 +30,8 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from pantry_mcp import dashboard
-from pantry_mcp.auth import PantryOAuthProvider, build_oauth
+from pantry_mcp import webapp
+from pantry_mcp.auth import PantryOAuthProvider, bearer_ok, build_oauth
 from pantry_mcp.config import Settings
 from pantry_mcp.server import build_server
 
@@ -61,7 +60,7 @@ def check_settings(settings: Settings) -> None:
             f"PANTRY_TOKEN er ikke sat, og PANTRY_HOST er {settings.host!r}. Uden token må serveren "
             f"kun lytte på {LOOPBACK}. Sæt PANTRY_TOKEN eller PANTRY_HOST={LOOPBACK}."
         )
-    dashboard.check_settings(settings)
+    webapp.check_settings(settings)
 
 
 # --- Logging -----------------------------------------------------------------------------
@@ -134,13 +133,13 @@ class AccessGuard:
 
     def __init__(self, app: ASGIApp, token: str | None, oauth: PantryOAuthProvider | None = None) -> None:
         self.app = app
-        self.token = token.encode() if token else None
+        self.token = token or None
         self.oauth = oauth
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         path = scope.get("path", "")
-        # Dashboardet håndhæver selv PANTRY_DASHBOARD_AUTH (se pantry_mcp.dashboard).
-        if (scope["type"] != "http" or path in OPEN_PATHS or dashboard.is_dashboard_path(path)
+        # Appen håndhæver selv PANTRY_APP_AUTH (se pantry_mcp.webapp).
+        if (scope["type"] != "http" or path in OPEN_PATHS or webapp.is_app_path(path)
                 or (self.oauth is not None and self.oauth.is_open(path))):
             await self.app(scope, receive, send)
             return
@@ -155,13 +154,7 @@ class AccessGuard:
         await self.app(scope, receive, send)
 
     async def _authorized(self, header: str | None) -> bool:
-        scheme, _, supplied = (header or "").partition(" ")
-        supplied = supplied.strip()
-        if scheme.lower() != "bearer" or not supplied:
-            return False
-        if self.token is not None and hmac.compare_digest(supplied.encode(), self.token):
-            return True
-        return self.oauth is not None and await self.oauth.verify(supplied)
+        return await bearer_ok(header, self.token, self.oauth)
 
     @staticmethod
     def _local(scope: Scope) -> bool:
@@ -257,7 +250,8 @@ def create_app(settings: Settings) -> FastAPI:
     app.include_router(api_v1)
     if oauth is not None:
         app.router.routes.extend(oauth.routes())
-    dashboard.mount(app, settings)
+    app.state.oauth = oauth
+    webapp.mount(app, settings)
     app.mount("/", mcp_app)  # Sidst: FastAPI-ruterne vinder; MCP-appen ejer `/mcp`.
     app.add_middleware(AccessGuard, token=settings.token, oauth=oauth)
     app.add_middleware(RequestLog)

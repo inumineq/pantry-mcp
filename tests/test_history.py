@@ -11,7 +11,7 @@ def fill(conn, frozen_now):
         {"name": "Letmælk", "quantity": 2, "location": "køl"},
         {"name": "Bolognese", "quantity": 6, "unit": "portion", "location": "fryser", "label": True},
     ], source="mcp")["items"]
-    stock.consume_stock(conn, "F-001", 1, source="dashboard", actor="api")
+    stock.consume_stock(conn, "F-001", 1, source="app", actor="api")
     stock.discard_stock(conn, added[0]["id"], reason="Udløbet", amount=1)
     frozen_now(MONDAY + timedelta(days=40))
     stock.discard_stock(conn, added[0]["id"], reason="Blev dårlig")
@@ -34,7 +34,7 @@ def test_list_events_newest_first_with_total_and_meta(conn, frozen_now):
 def test_list_events_filters_and_paginates(conn, frozen_now):
     ids = fill(conn, frozen_now)
     assert history.list_events(conn, type="discarded")["total"] == 2
-    assert history.list_events(conn, source="dashboard")["events"][0]["actor"] == "api"
+    assert history.list_events(conn, source="app")["events"][0]["actor"] == "api"
     product_id = stock.stock_view(conn, ids["Letmælk"])["product_id"]
     assert history.list_events(conn, product_id=product_id)["total"] == 3
     assert history.list_events(conn, since="2027-01-01")["total"] == 1

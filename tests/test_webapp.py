@@ -4,8 +4,9 @@ from datetime import timedelta
 import pytest
 from fastapi.testclient import TestClient
 
-from pantry_mcp import clock, dashboard
+from pantry_mcp import auth, clock, webapp
 from pantry_mcp.app import UnsafeConfig, check_settings, create_app
+from pantry_mcp.config import PasswordHash
 from pantry_mcp.services import baseline, meals, stock
 
 BASE = "http://127.0.0.1:8000"
@@ -61,8 +62,8 @@ def events(conn, item_id):
                         (item_id,)).fetchall()
 
 
-VIEWS = ["/dashboard/", "/dashboard/zone/2", "/dashboard/tilfoej", "/dashboard/indkoeb", "/dashboard/bekraeft",
-         "/dashboard/optaelling", "/dashboard/optaelling/2", "/dashboard/historik"]
+VIEWS = ["/app/", "/app/zone/2", "/app/tilfoej", "/app/indkoeb", "/app/bekraeft",
+         "/app/optaelling", "/app/optaelling/2", "/app/historik"]
 
 
 @pytest.mark.parametrize("path", VIEWS)
@@ -83,7 +84,7 @@ def test_every_view_renders_with_a_filled_store(client, path):
 
 def test_overview_shows_zone_counts_use_soon_and_shortage(client):
     fill(conn_of(client))
-    text = client.get("/dashboard/", headers=AUTH).text
+    text = client.get("/app/", headers=AUTH).text
     assert text.index("Brug snart") < text.index("Fryser")
     assert "Yoghurt" in text and "Letmælk" in text  # udløbet og under 3 dage
     assert "Bolognese" not in text.split("Zoner")[0]
@@ -92,7 +93,7 @@ def test_overview_shows_zone_counts_use_soon_and_shortage(client):
 
 def test_zone_groups_by_category_with_colour_codes(client):
     fill(conn_of(client))
-    text = client.get("/dashboard/zone/1", headers=AUTH).text
+    text = client.get("/app/zone/1", headers=AUTH).text
     assert "<h2>Mejeri</h2>" in text
     assert "state-soon" in text and "Udløber i morgen" in text
     assert "state-expired" in text
@@ -107,19 +108,19 @@ def test_zone_groups_by_category_with_colour_codes(client):
 ])
 def test_freshness_colours(item, expected):
     item = {"last_confirmed_at": "2026-09-01T12:00:00+02:00", **item}
-    assert dashboard.freshness(item)["state"] == expected
+    assert webapp.freshness(item)["state"] == expected
 
 
 # --- acceptkriteriet: se fryseren og marker en vare som brugt ----------------------------------
 
 
-def test_used_on_a_freezer_item_draws_it_and_logs_source_dashboard(client):
+def test_used_on_a_freezer_item_draws_it_and_logs_source_app(client):
     items = fill(conn_of(client))
     bolognese = items["Bolognese"]
-    page = client.get("/dashboard/zone/2", headers=AUTH).text
+    page = client.get("/app/zone/2", headers=AUTH).text
     assert "Bolognese" in page and "6 portion" in page
 
-    resp = client.post(f"/dashboard/vare/{bolognese['id']}/brugt", headers={**SAME, "HX-Request": "true"})
+    resp = client.post(f"/app/vare/{bolognese['id']}/brugt", headers={**SAME, "HX-Request": "true"})
     assert resp.status_code == 200
     assert "Markeret som brugt" in resp.text
 
@@ -127,36 +128,36 @@ def test_used_on_a_freezer_item_draws_it_and_logs_source_dashboard(client):
     after = stock.stock_view(conn, bolognese["id"])
     assert (after["quantity"], after["status"]) == (0.0, "consumed")
     last = events(conn, bolognese["id"])[-1]
-    assert (last["type"], last["delta"], last["source"]) == ("consumed", -6.0, "dashboard")
+    assert (last["type"], last["delta"], last["source"]) == ("consumed", -6.0, "app")
     assert stock.replay_quantity(conn, bolognese["id"]) == 0.0
-    assert "Bolognese" not in client.get("/dashboard/zone/2", headers=AUTH).text
+    assert "Bolognese" not in client.get("/app/zone/2", headers=AUTH).text
 
 
 def test_actions_without_htmx_redirect_back_to_the_zone(client):
     items = fill(conn_of(client))
-    resp = client.post(f"/dashboard/vare/{items['Bolognese']['id']}/halvt", headers=SAME, follow_redirects=False)
+    resp = client.post(f"/app/vare/{items['Bolognese']['id']}/halvt", headers=SAME, follow_redirects=False)
     assert resp.status_code == 303
-    assert resp.headers["location"] == "/dashboard/zone/2"
+    assert resp.headers["location"] == "/app/zone/2"
     assert stock.stock_view(conn_of(client), items["Bolognese"]["id"])["quantity"] == 3.0
 
 
-def test_move_and_discard_use_source_dashboard(client):
+def test_move_and_discard_use_source_app(client):
     items = fill(conn_of(client))
     conn = conn_of(client)
     milk, yoghurt = items["Letmælk"]["id"], items["Yoghurt"]["id"]
-    resp = client.post(f"/dashboard/vare/{milk}/flyt", data={"to_location": "2"},
+    resp = client.post(f"/app/vare/{milk}/flyt", data={"to_location": "2"},
                        headers={**SAME, "HX-Request": "true"})
     assert "Flyttet til Fryser" in resp.text
     assert stock.stock_view(conn, milk)["location"] == "Fryser"
-    client.post(f"/dashboard/vare/{yoghurt}/kasser", data={"reason": "Udløbet"}, headers=SAME)
+    client.post(f"/app/vare/{yoghurt}/kasser", data={"reason": "Udløbet"}, headers=SAME)
     assert stock.stock_view(conn, yoghurt)["status"] == "discarded"
-    assert events(conn, milk)[-1]["source"] == "dashboard"
-    assert (events(conn, yoghurt)[-1]["source"], events(conn, yoghurt)[-1]["reason"]) == ("dashboard", "Udløbet")
+    assert events(conn, milk)[-1]["source"] == "app"
+    assert (events(conn, yoghurt)[-1]["source"], events(conn, yoghurt)[-1]["reason"]) == ("app", "Udløbet")
 
 
 def test_failed_action_shows_the_error_on_the_card(client):
     items = fill(conn_of(client))
-    resp = client.post(f"/dashboard/vare/{items['Bolognese']['id']}/flyt", data={"to_location": "2"},
+    resp = client.post(f"/app/vare/{items['Bolognese']['id']}/flyt", data={"to_location": "2"},
                        headers={**SAME, "HX-Request": "true"})
     assert resp.status_code == 200
     assert "ligger allerede i Fryser" in resp.text
@@ -176,7 +177,7 @@ def test_csrf_rejects_foreign_or_missing_origin(client, headers):
     items = fill(conn_of(client))
     item_id = items["Bolognese"]["id"]
     before = len(events(conn_of(client), item_id))
-    resp = client.post(f"/dashboard/vare/{item_id}/brugt", headers={**AUTH, **headers})
+    resp = client.post(f"/app/vare/{item_id}/brugt", headers={**AUTH, **headers})
     assert resp.status_code == 403
     assert len(events(conn_of(client), item_id)) == before
     assert stock.stock_view(conn_of(client), item_id)["quantity"] == 6.0
@@ -185,119 +186,237 @@ def test_csrf_rejects_foreign_or_missing_origin(client, headers):
 def test_csrf_accepts_same_host_referer_and_forwarded_host(client):
     items = fill(conn_of(client))
     item_id = items["Bolognese"]["id"]
-    ok = client.post(f"/dashboard/vare/{item_id}/halvt", headers={**AUTH, "Referer": f"{BASE}/dashboard/zone/2"})
+    ok = client.post(f"/app/vare/{item_id}/halvt", headers={**AUTH, "Referer": f"{BASE}/app/zone/2"})
     assert ok.status_code == 200
     proxied = {**AUTH, "Origin": "https://pantry.example.ts.net", "X-Forwarded-Host": "pantry.example.ts.net"}
-    assert client.post(f"/dashboard/vare/{item_id}/halvt", headers=proxied).status_code == 200
+    assert client.post(f"/app/vare/{item_id}/halvt", headers=proxied).status_code == 200
 
 
 # --- adgang -----------------------------------------------------------------------------------
+#
+# Matricen: kun token, kun OAuth, begge, `none` og ingen af dem (kun localhost).
+
+PASSWORD = "hemmelig-adgangskode"
+OTHER_HOST = {"Host": "pantry.example.ts.net"}
+
+
+def with_oauth(make_client, **overrides):
+    return make_client(oauth_password=PasswordHash.from_plain(PASSWORD), public_url=BASE, **overrides)
+
+
+def oauth_token(client) -> str:
+    """Et gyldigt OAuth-adgangstoken, udstedt af appens egen provider."""
+    conn_of(client).execute(
+        "INSERT OR IGNORE INTO oauth_clients (client_id, info_json, created_at) VALUES ('c', '{}', 'x')")
+    return client.app.state.oauth._issue("c", "g", ["pantry"], None).access_token
+
+
+def password_login(client, password=PASSWORD, headers=None):
+    return client.post("/app/login", data={"password": password}, headers={"Origin": BASE, **(headers or {})},
+                       follow_redirects=False)
+
+
+def assert_logged_in(client, resp):
+    assert resp.status_code == 303
+    assert resp.headers["location"] == "/app/"
+    set_cookie = resp.headers["set-cookie"].lower()
+    assert "httponly" in set_cookie and "samesite=lax" in set_cookie and "path=/app" in set_cookie
+    assert client.get("/app/").status_code == 200  # cookien er gemt i klienten
 
 
 def test_token_mode_requires_bearer_or_login_cookie(client):
-    denied = client.get("/dashboard/", follow_redirects=False)
+    denied = client.get("/app/", follow_redirects=False)
     assert denied.status_code == 401
-    assert "login" in denied.text.lower()
-    assert client.get("/dashboard/", headers={"Authorization": "Bearer forkert"}).status_code == 401
-    assert client.get("/dashboard/", headers=AUTH).status_code == 200
+    assert "login-linket" in denied.text
+    assert client.get("/app/", headers={"Authorization": "Bearer forkert"}).status_code == 401
+    assert client.get("/app/", headers=AUTH).status_code == 200
 
-    assert client.get("/login?token=forkert", follow_redirects=False).status_code == 401
-    assert client.get("/dashboard/").status_code == 401
+    assert client.get("/app/login?token=forkert", follow_redirects=False).status_code == 401
+    assert client.get("/app/").status_code == 401
 
-    resp = client.get("/login?token=test-token", follow_redirects=False)
-    assert resp.status_code == 303
-    assert resp.headers["location"] == "/dashboard/"
-    cookie = resp.cookies[dashboard.COOKIE]
+    resp = client.get("/app/login?token=test-token", follow_redirects=False)
+    cookie = resp.cookies[webapp.COOKIE]
     assert cookie and "test-token" not in cookie
-    assert "httponly" in resp.headers["set-cookie"].lower()
-    assert "samesite=lax" in resp.headers["set-cookie"].lower()
-    assert client.get("/dashboard/").status_code == 200  # cookien er gemt i klienten
+    assert_logged_in(client, resp)
 
 
-def test_cookie_from_another_token_is_refused(client):
-    client.cookies.set(dashboard.COOKIE, dashboard._session_value("et-andet-token"))
-    assert client.get("/dashboard/").status_code == 401
+def test_token_only_has_no_password_form_and_no_old_login_path(client):
+    assert client.get("/app/login").status_code == 401
+    assert 'type="password"' not in client.get("/app/login").text
+    assert client.post("/app/login", data={"password": "x"}, headers={"Origin": BASE},
+                       follow_redirects=False).headers["location"] == "/app/login"
+    resp = client.get("/login?token=test-token", follow_redirects=False)
+    assert resp.status_code == 401 and webapp.COOKIE not in resp.cookies
 
 
-def test_none_mode_opens_the_dashboard_but_not_the_api(make_client):
-    client = make_client(dashboard_auth="none")
-    assert client.get("/dashboard/").status_code == 200
-    assert client.get("/dashboard/indkoeb", headers={"Host": "pantry.example.ts.net"}).status_code == 200
+def test_with_oauth_the_login_link_still_gives_a_cookie(make_client):
+    """Appens login-link kolliderede med OAuth's /login. Nu ligger det på /app/login."""
+    client = with_oauth(make_client)
+    resp = client.get("/app/login?token=test-token", follow_redirects=False)
+    assert webapp.COOKIE in resp.cookies
+    assert_logged_in(client, resp)
+    # OAuth's eget login er uændret.
+    oauth_login = client.get("/login?request=ukendt")
+    assert oauth_login.status_code == 400 and "Start forbindelsen forfra" in oauth_login.text
+
+
+def test_oauth_only_accepts_oauth_bearer_and_not_a_static_token(make_client):
+    client = with_oauth(make_client, token=None, host="0.0.0.0")
+    assert client.get("/app/", headers=OTHER_HOST).status_code == 401  # ikke længere kun localhost
+    assert client.get("/app/", headers={**OTHER_HOST, **AUTH}).status_code == 401
+    bearer = {"Authorization": f"Bearer {oauth_token(client)}"}
+    assert client.get("/app/", headers={**OTHER_HOST, **bearer}).status_code == 200
+    assert client.get("/api/v1/locations", headers={**OTHER_HOST, **bearer}).status_code == 200
+
+
+def test_oauth_only_logs_in_with_the_password_form(make_client):
+    client = with_oauth(make_client, token=None)
+    denied = client.get("/app/")
+    assert denied.status_code == 401 and 'href="/app/login"' in denied.text
+    form = client.get("/app/login")
+    assert form.status_code == 200 and 'type="password"' in form.text
+    assert client.get("/app/login?token=test-token").status_code == 401  # intet login-link uden token
+
+    wrong = password_login(client, "forkert")
+    assert wrong.status_code == 401 and "Forkert adgangskode." in wrong.text
+    assert webapp.COOKIE not in wrong.cookies
+    assert_logged_in(client, password_login(client))
+
+
+@pytest.mark.parametrize("headers", [{"Origin": "http://evil.example"}, {"Origin": "null"}])
+def test_password_login_requires_same_origin(make_client, headers):
+    client = with_oauth(make_client, token=None)
+    resp = password_login(client, headers=headers)
+    assert resp.status_code == 403 and webapp.COOKIE not in resp.cookies
+
+
+def test_password_login_shares_the_lockout_with_oauth_login(make_client):
+    client = with_oauth(make_client, token=None)
+    for _ in range(auth.MAX_FAILURES):
+        assert password_login(client, "forkert").status_code == 401
+    locked = password_login(client)  # selv den rigtige adgangskode afvises nu
+    assert locked.status_code == 429 and webapp.COOKIE not in locked.cookies
+    assert client.app.state.oauth._locked_out()  # samme spærring som OAuth's /login
+
+
+def test_both_token_and_oauth_accept_every_way_in(make_client):
+    client = with_oauth(make_client)
+    assert client.get("/app/", headers=AUTH).status_code == 200
+    assert client.get("/app/", headers={"Authorization": f"Bearer {oauth_token(client)}"}).status_code == 200
+    assert client.get("/app/login").status_code == 200  # formularen findes også her
+    assert_logged_in(client, password_login(client))
+
+
+def test_cookie_survives_a_restart_but_not_a_new_token_or_revoke_all(make_client):
+    first = make_client()
+    first.get("/app/login?token=test-token")
+    cookie = first.cookies.get(webapp.COOKIE)
+
+    restarted = make_client()
+    restarted.cookies.set(webapp.COOKIE, cookie, path="/app")
+    assert restarted.get("/app/").status_code == 200
+
+    new_token = make_client(token="et-andet-token")
+    new_token.cookies.set(webapp.COOKIE, cookie, path="/app")
+    assert new_token.get("/app/").status_code == 401
+
+    auth.revoke_all(conn_of(restarted))
+    assert restarted.get("/app/").status_code == 401
+    assert first.get("/app/").status_code == 401
+
+
+def test_forged_cookie_is_refused(client):
+    client.cookies.set(webapp.COOKIE, "0" * 64, path="/app")
+    assert client.get("/app/").status_code == 401
+
+
+def test_none_mode_opens_the_app_but_not_the_api(make_client):
+    client = make_client(app_auth="none")
+    assert client.get("/app/").status_code == 200
+    assert client.get("/app/indkoeb", headers=OTHER_HOST).status_code == 200
+    assert client.get("/app/login", follow_redirects=False).headers["location"] == "/app/"
     assert client.post("/api/v1/x").status_code == 401
     assert client.post("/mcp").status_code == 401
 
 
-def test_without_pantry_token_the_dashboard_is_localhost_only(make_client):
+def test_none_mode_with_oauth_still_keeps_the_api_closed(make_client):
+    client = with_oauth(make_client, app_auth="none")
+    assert client.get("/app/").status_code == 200
+    assert client.get("/api/v1/locations").status_code == 401
+
+
+def test_without_token_or_oauth_the_app_is_localhost_only(make_client):
     client = make_client(token=None)
-    assert client.get("/dashboard/").status_code == 200
-    assert client.get("/dashboard/", headers={"Host": "evil.example"}).status_code == 403
+    assert client.get("/app/").status_code == 200
+    assert client.get("/app/", headers={"Host": "evil.example"}).status_code == 403
+    assert client.get("/app/login", follow_redirects=False).headers["location"] == "/app/"
 
 
 @pytest.mark.parametrize("overrides", [
-    {"dashboard_auth": "none", "host": "0.0.0.0"},
-    {"dashboard_auth": "åben"},
+    {"app_auth": "none", "host": "0.0.0.0"},
+    {"app_auth": "åben"},
 ])
-def test_unsafe_dashboard_settings_are_refused(settings, overrides):
-    with pytest.raises(UnsafeConfig, match="PANTRY_DASHBOARD_AUTH"):
+def test_unsafe_app_settings_are_refused(settings, overrides):
+    with pytest.raises(UnsafeConfig, match="PANTRY_APP_AUTH"):
         check_settings(dataclasses.replace(settings, **overrides))
 
 
 def test_default_is_token(monkeypatch):
     from pantry_mcp.config import Settings
 
-    monkeypatch.delenv("PANTRY_DASHBOARD_AUTH", raising=False)
-    assert Settings.from_env().dashboard_auth == "token"
-    monkeypatch.setenv("PANTRY_DASHBOARD_AUTH", "None")
-    assert Settings.from_env().dashboard_auth == "none"
+    monkeypatch.delenv("PANTRY_APP_AUTH", raising=False)
+    assert Settings.from_env().app_auth == "token"
+    monkeypatch.setenv("PANTRY_APP_AUTH", "None")
+    assert Settings.from_env().app_auth == "none"
 
 
 def test_root_redirects_and_static_files_are_served_without_auth(client):
-    assert client.get("/", follow_redirects=False).headers["location"] == "/dashboard/"
+    assert client.get("/", follow_redirects=False).headers["location"] == "/app/"
     for path, needle in [("/static/app.css", "--accent"), ("/static/vendor/htmx.min.js", "htmx"),
                          ("/static/vendor/zxing.min.js", "BrowserMultiFormatReader"),
-                         ("/static/manifest.webmanifest", "/dashboard/")]:
+                         ("/static/manifest.webmanifest", "/app/")]:
         resp = client.get(path)
         assert resp.status_code == 200, path
         assert needle in resp.text
     assert client.get("/static/icon-192.png").content.startswith(b"\x89PNG")
 
 
-def test_all_dashboard_routes_are_covered_by_the_guard_bypass(client):
+def test_all_app_routes_are_covered_by_the_guard_bypass(client):
     paths = [getattr(r, "path", "") for r in client.app.routes]
-    mine = [p for p in paths if p.startswith(dashboard.PREFIX) or p in ("/", "/login", dashboard.STATIC)]
+    mine = [p for p in paths if p.startswith(webapp.PREFIX) or p in ("/", webapp.STATIC)]
     assert mine
-    assert all(dashboard.is_dashboard_path(p if p != dashboard.STATIC else p + "/x") for p in mine)
-    assert not dashboard.is_dashboard_path("/mcp")
-    assert not dashboard.is_dashboard_path("/api/v1/x")
-    assert not dashboard.is_dashboard_path("/dashboardx")
+    assert all(webapp.is_app_path(p if p != webapp.STATIC else p + "/x") for p in mine)
+    assert not webapp.is_app_path("/mcp")
+    assert not webapp.is_app_path("/api/v1/x")
+    assert not webapp.is_app_path("/appx")
 
 
 # --- tilføj -----------------------------------------------------------------------------------
 
 
-def test_add_puts_stock_in_the_chosen_zone_with_source_dashboard(client):
-    resp = client.post("/dashboard/tilfoej", headers=SAME, data={
+def test_add_puts_stock_in_the_chosen_zone_with_source_app(client):
+    resp = client.post("/app/tilfoej", headers=SAME, data={
         "name": "Rugbrød", "quantity": "1,5", "unit": "stk", "location": "2", "category": "Brød"})
     assert resp.status_code == 200
     assert "Lagt i Fryser: 1,5 stk Rugbrød" in resp.text
     conn = conn_of(client)
     [item] = stock.list_stock(conn, location="Fryser")
     assert (item["product"], item["quantity"]) == ("Rugbrød", 1.5)
-    assert events(conn, item["id"])[0]["source"] == "dashboard"
+    assert events(conn, item["id"])[0]["source"] == "app"
 
 
 def test_add_with_an_ambiguous_name_offers_candidates(client):
     conn = conn_of(client)
     stock.add_stock(conn, [{"name": "Letmælk øko", "quantity": 1, "location": "Køleskab"},
                            {"name": "Letmælk laktosefri", "quantity": 1, "location": "Køleskab"}], source="mcp")
-    resp = client.post("/dashboard/tilfoej", headers=SAME, data={"name": "Letmælk", "quantity": "1",
+    resp = client.post("/app/tilfoej", headers=SAME, data={"name": "Letmælk", "quantity": "1",
                                                                   "location": "1"})
     assert "passer på flere varer" in resp.text
     assert 'value="Letmælk øko"' in resp.text and 'value="Letmælk laktosefri"' in resp.text
 
 
 def test_add_rejects_bad_quantity(client):
-    resp = client.post("/dashboard/tilfoej", headers=SAME, data={"name": "Æg", "quantity": "mange",
+    resp = client.post("/app/tilfoej", headers=SAME, data={"name": "Æg", "quantity": "mange",
                                                                   "location": "1"})
     assert resp.status_code == 400
     assert "ikke et tal" in resp.text
@@ -305,7 +424,7 @@ def test_add_rejects_bad_quantity(client):
 
 def test_product_autocomplete_returns_options(client):
     fill(conn_of(client))
-    resp = client.get("/dashboard/produkter", params={"name": "bolo"}, headers=AUTH)
+    resp = client.get("/app/produkter", params={"name": "bolo"}, headers=AUTH)
     assert '<option value="Bolognese">' in resp.text
 
 
@@ -318,10 +437,10 @@ def test_ean_lookup_is_local_first_and_skips_the_network_when_disabled(client, m
         raise AssertionError("intet netkald, når OFF_LOOKUP=false")
 
     monkeypatch.setattr("httpx2.Client", no_network)
-    hit = client.get("/dashboard/ean/5701234567892", headers=AUTH).json()
+    hit = client.get("/app/ean/5701234567892", headers=AUTH).json()
     assert (hit["found"], hit["name"], hit["source"], hit["location_id"]) == (True, "Havregryn", "local", 3)
-    assert client.get("/dashboard/ean/4000000000001", headers=AUTH).json()["found"] is False
-    assert client.get("/dashboard/ean/abc", headers=AUTH).status_code == 400
+    assert client.get("/app/ean/4000000000001", headers=AUTH).json()["found"] is False
+    assert client.get("/app/ean/abc", headers=AUTH).status_code == 400
 
 
 def test_ean_lookup_falls_back_to_open_food_facts_when_enabled(make_client, monkeypatch):
@@ -333,8 +452,8 @@ def test_ean_lookup_falls_back_to_open_food_facts_when_enabled(make_client, monk
         return {"name": "Frosne ærter", "brand": "Eksempel", "category": "Frost", "quantity": "450 g",
                 "source": "openfoodfacts"}
 
-    monkeypatch.setattr(dashboard.off, "lookup_ean", fake_lookup)
-    hit = client.get("/dashboard/ean/4000000000001", headers=AUTH).json()
+    monkeypatch.setattr(webapp.off, "lookup_ean", fake_lookup)
+    hit = client.get("/app/ean/4000000000001", headers=AUTH).json()
     assert calls == [("4000000000001", True)]
     assert (hit["name"], hit["location_id"]) == ("Frosne ærter", 2)  # Frost → fryseren
 
@@ -344,66 +463,66 @@ def test_ean_lookup_falls_back_to_open_food_facts_when_enabled(make_client, monk
 
 def test_shopping_list_has_checkboxes_and_copy_text(client):
     fill(conn_of(client))
-    text = client.get("/dashboard/indkoeb", headers=AUTH).text
+    text = client.get("/app/indkoeb", headers=AUTH).text
     assert 'data-line="Hakkede tomater: 2 dåse"' in text
     assert "Kopiér liste" in text
 
 
 def test_confirm_yes_resolves_the_question(client):
     fill(conn_of(client))
-    page = client.get("/dashboard/bekraeft", headers=AUTH).text
+    page = client.get("/app/bekraeft", headers=AUTH).text
     assert "Du lavede pasta i går" in page
     conn = conn_of(client)
     aid = conn.execute("SELECT id FROM consumption_assumptions").fetchone()[0]
-    resp = client.post(f"/dashboard/bekraeft/{aid}/ja", headers=SAME, follow_redirects=False)
+    resp = client.post(f"/app/bekraeft/{aid}/ja", headers=SAME, follow_redirects=False)
     assert resp.status_code == 303
     assert conn.execute("SELECT status FROM consumption_assumptions WHERE id = ?", (aid,)).fetchone()[0] == "confirmed"
-    assert "Ingen spørgsmål" in client.get("/dashboard/bekraeft", headers=AUTH).text
+    assert "Ingen spørgsmål" in client.get("/app/bekraeft", headers=AUTH).text
 
 
 def test_confirm_other_amount_and_not_made(client):
     items = fill(conn_of(client))
     conn = conn_of(client)
-    client.get("/dashboard/bekraeft", headers=AUTH)
+    client.get("/app/bekraeft", headers=AUTH)
     aid, meal_id = conn.execute("SELECT id, meal_id FROM consumption_assumptions").fetchone()
-    client.post(f"/dashboard/bekraeft/{aid}/maengde", data={"quantity": "0,25"}, headers=SAME)
+    client.post(f"/app/bekraeft/{aid}/maengde", data={"quantity": "0,25"}, headers=SAME)
     assert stock.stock_view(conn, items["Letmælk"]["id"])["quantity"] == 0.75
-    client.post(f"/dashboard/ret/{meal_id}/ikke-lavet", headers=SAME)
+    client.post(f"/app/ret/{meal_id}/ikke-lavet", headers=SAME)
     assert stock.stock_view(conn, items["Letmælk"]["id"])["quantity"] == 1.0
     assert conn.execute("SELECT status FROM meals WHERE id = ?", (meal_id,)).fetchone()[0] == "skipped"
 
 
-def test_confirm_answers_from_the_dashboard_log_source_dashboard(client):
+def test_confirm_answers_from_the_app_log_source_app(client):
     items = fill(conn_of(client))
     conn = conn_of(client)
     milk = items["Letmælk"]["id"]
-    client.get("/dashboard/bekraeft", headers=AUTH)
+    client.get("/app/bekraeft", headers=AUTH)
     aid, meal_id = conn.execute("SELECT id, meal_id FROM consumption_assumptions").fetchone()
     assert events(conn, milk)[-1]["source"] == "assumption"  # selve antagelsen
-    client.post(f"/dashboard/bekraeft/{aid}/maengde", data={"quantity": "0,25"}, headers=SAME)
-    assert tuple(events(conn, milk)[-1])[:3] == ("adjusted", 0.25, "dashboard")
-    client.post(f"/dashboard/ret/{meal_id}/ikke-lavet", headers=SAME)
-    assert tuple(events(conn, milk)[-1])[:3] == ("adjusted", 0.25, "dashboard")
+    client.post(f"/app/bekraeft/{aid}/maengde", data={"quantity": "0,25"}, headers=SAME)
+    assert tuple(events(conn, milk)[-1])[:3] == ("adjusted", 0.25, "app")
+    client.post(f"/app/ret/{meal_id}/ikke-lavet", headers=SAME)
+    assert tuple(events(conn, milk)[-1])[:3] == ("adjusted", 0.25, "app")
 
 
 def test_count_walks_a_zone_and_yes_calls_adjust_stock(client):
     items = fill(conn_of(client))
     conn = conn_of(client)
     milk, yoghurt = items["Letmælk"]["id"], items["Yoghurt"]["id"]
-    page = client.get("/dashboard/optaelling/1", headers=AUTH).text
+    page = client.get("/app/optaelling/1", headers=AUTH).text
     assert "Yoghurt" in page and "1 af 2" in page  # FIFO: udløbet yoghurt først
 
-    resp = client.post(f"/dashboard/optaelling/1/{yoghurt}", data={"answer": "nej", "done": ""}, headers=SAME,
+    resp = client.post(f"/app/optaelling/1/{yoghurt}", data={"answer": "nej", "done": ""}, headers=SAME,
                        follow_redirects=False)
-    assert resp.headers["location"] == f"/dashboard/optaelling/1?done={yoghurt}"
+    assert resp.headers["location"] == f"/app/optaelling/1?done={yoghurt}"
     assert stock.stock_view(conn, yoghurt)["status"] == "consumed"
 
     page = client.get(resp.headers["location"], headers=AUTH).text
     assert "Letmælk" in page
-    resp = client.post(f"/dashboard/optaelling/1/{milk}", data={"answer": "ja", "done": str(yoghurt)},
+    resp = client.post(f"/app/optaelling/1/{milk}", data={"answer": "ja", "done": str(yoghurt)},
                        headers=SAME, follow_redirects=False)
     last = events(conn, milk)[-1]
-    assert (last["type"], last["source"], last["reason"]) == ("adjusted", "dashboard", "bekræftet")
+    assert (last["type"], last["source"], last["reason"]) == ("adjusted", "app", "bekræftet")
     done = client.get(resp.headers["location"], headers=AUTH).text
     assert "er gennemgået" in done and "Videre til Fryser" in done
 
@@ -411,14 +530,14 @@ def test_count_walks_a_zone_and_yes_calls_adjust_stock(client):
 def test_count_other_amount(client):
     items = fill(conn_of(client))
     bolognese = items["Bolognese"]["id"]
-    client.post(f"/dashboard/optaelling/2/{bolognese}", data={"answer": "maengde", "quantity": "4"}, headers=SAME)
+    client.post(f"/app/optaelling/2/{bolognese}", data={"answer": "maengde", "quantity": "4"}, headers=SAME)
     assert stock.stock_view(conn_of(client), bolognese)["quantity"] == 4.0
 
 
 def test_history_shows_events_and_waste_per_month(client):
     items = fill(conn_of(client))
-    client.post(f"/dashboard/vare/{items['Yoghurt']['id']}/kasser", data={"reason": "Udløbet"}, headers=SAME)
-    text = client.get("/dashboard/historik", headers=AUTH).text
+    client.post(f"/app/vare/{items['Yoghurt']['id']}/kasser", data={"reason": "Udløbet"}, headers=SAME)
+    text = client.get("/app/historik", headers=AUTH).text
     assert "December 2026" in text and "1 kassering" in text
     assert "Kasseret</strong> Yoghurt" in text
-    assert "Dashboard" in text and "Claude" in text
+    assert "Appen" in text and "Claude" in text

@@ -23,7 +23,7 @@
 
 <section aria-label="Zoner" class="zones">
   {% for z in zones %}
-  <a class="card zone" href="/dashboard/zone/{{ z.id }}">
+  <a class="card zone" href="/app/zone/{{ z.id }}">
     <span class="zone-name">{{ z.name }}</span>
     <span class="zone-count">{{ z['items'] }} <small>{{ 'vare' if z['items'] == 1 else 'varer' }}</small></span>
   </a>
@@ -32,10 +32,10 @@
 
 <section class="card">
   {% if shortage %}
-  <a class="row link" href="/dashboard/indkoeb"><span class="grow">{{ shortage }} {{ 'vare' if shortage == 1 else 'varer' }} under baseline</span><span aria-hidden="true">›</span></a>
+  <a class="row link" href="/app/indkoeb"><span class="grow">{{ shortage }} {{ 'vare' if shortage == 1 else 'varer' }} under baseline</span><span aria-hidden="true">›</span></a>
   {% else %}
   <p class="muted">Ingen varer under baseline.</p>
   {% endif %}
-  <a class="row link" href="/dashboard/historik"><span class="grow">Historik og madspild</span><span aria-hidden="true">›</span></a>
+  <a class="row link" href="/app/historik"><span class="grow">Historik og madspild</span><span aria-hidden="true">›</span></a>
 </section>
 {% endblock %}

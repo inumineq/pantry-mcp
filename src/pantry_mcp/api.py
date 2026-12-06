@@ -2,7 +2,7 @@
 
 Svar: `domain.ok(...)` med HTTP 200, `ambiguous` med 409 og `error` (PantryError) med 400.
 Adgangen styres af `AccessGuard` i `app.py`; databasen nås kun via `db_conn` (holder låsen).
-Skrivninger fra REST logges med `source="dashboard"` og `actor="api"`.
+Skrivninger fra REST logges med `source="app"` og `actor="api"`.
 """
 
 import csv
@@ -24,8 +24,8 @@ from pantry_mcp.tools.stock import NewStockItem
 
 router = APIRouter(prefix="/api/v1")
 Conn = Annotated[sqlite3.Connection, Depends(db_conn)]
-SOURCE, ACTOR = Source.DASHBOARD, "api"
-EXCLUDED_TABLE_PREFIXES = ("oauth_", "sqlite_")
+SOURCE, ACTOR = Source.APP, "api"
+EXCLUDED_TABLE_PREFIXES = ("oauth_", "app_secret", "sqlite_")
 
 
 def _respond(fn: Callable[[], dict[str, Any]]) -> Any:

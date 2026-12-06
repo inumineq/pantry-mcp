@@ -1,6 +1,6 @@
 """Historik: hændelsesloggen og madspild pr. måned. Kun læsning.
 
-Fælles for REST (`/api/v1/events`) og dashboardets historikside.
+Fælles for REST (`/api/v1/events`) og appens historikside.
 """
 
 import json

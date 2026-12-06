@@ -1,16 +1,21 @@
-"""Web-dashboard: server-renderet Jinja2 med HTMX, mobil først.
+"""Pantry-appen: server-renderet Jinja2 med HTMX, mobil først. Kan lægges på hjemmeskærmen.
 
-Dashboardet er et tyndt lag over `pantry_mcp.services`: hver side kalder services direkte, og alle
-skrivninger bruger `source="dashboard"`. Historikken læser hændelsesloggen via `services.history`.
+Appen er et tyndt lag over `pantry_mcp.services`: hver side kalder services direkte, og alle
+skrivninger bruger `source="app"`. Historikken læser hændelsesloggen via `services.history`.
 
-Adgang (`PANTRY_DASHBOARD_AUTH`):
-- `token` (standard): samme bearer som API'et, eller cookien fra `/login?token=…`. Er der intet
-  `PANTRY_TOKEN`, gælder samme regel som for API'et: kun localhost.
+Adgang (`PANTRY_APP_AUTH`):
+- `token` (standard): samme regler som API'et. Bearer med `PANTRY_TOKEN` eller et OAuth-adgangstoken,
+  eller cookien fra `/app/login`. Login sker med linket `/app/login?token=…` eller, når OAuth er slået
+  til, med OAuth-adgangskoden i formularen på `/app/login` (samme spærring som OAuth-login). Uden
+  både token og OAuth gælder samme regel som for API'et: kun localhost.
 - `none`: åbent. Kun tilladt, når serveren lytter på 127.0.0.1 bag en proxy (Tailscale Serve), så
   adgangen til tailnettet er adgangskontrollen.
 
-CSRF: dashboardet har ingen login-formular, så alle POST kræver en `Origin` (eller `Referer`) fra
-samme vært. Cookien er desuden `SameSite=Lax`. Siderne må ikke vises i en frame.
+Cookien er en HMAC af `PANTRY_TOKEN` med nøglen fra `auth.app_session_key`, så den hverken indeholder
+tokenet eller adgangskoden. Et nyt token eller `pantry-mcp revoke-all` (ny nøgle) logger alle ud.
+
+CSRF: alle POST, også login-formularen, kræver en `Origin` (eller `Referer`) fra samme vært. Cookien
+er desuden `HttpOnly` og `SameSite=Lax`. Siderne må ikke vises i en frame.
 """
 
 import hashlib
@@ -28,22 +33,24 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from pantry_mcp import __version__
+from pantry_mcp import __version__, auth
+from pantry_mcp.auth import PantryOAuthProvider, bearer_ok
 from pantry_mcp.config import Settings
 from pantry_mcp.domain import Ambiguous, EventType, PantryError, Source
 from pantry_mcp.services import baseline, history, imports, matching, meals, off, stock
 
-PREFIX = "/dashboard"
+PREFIX = "/app"
+LOGIN = PREFIX + "/login"
 STATIC = "/static"
 AUTH_MODES = ("token", "none")
 LOOPBACK = "127.0.0.1"
-COOKIE = "pantry_dashboard"
+COOKIE = "pantry_app"
 COOKIE_MAX_AGE = 400 * 24 * 3600  # browsere giver højst 400 dage
 SOON_DAYS = 3
 HISTORY_LIMIT = 100
 DISCARD_REASONS = ("Udløbet", "Blev dårlig", "For meget")
 UNITS = ("stk", "pakke", "portion", "g", "kg", "ml", "dl", "l")
-SRC = Source.DASHBOARD
+SRC = Source.APP
 
 PACKAGE = Path(__file__).parent
 templates = Jinja2Templates(directory=PACKAGE / "templates")
@@ -63,32 +70,28 @@ SECURITY_HEADERS = {
 # --- Montering og konfiguration ------------------------------------------------------------
 
 
-def is_dashboard_path(path: str) -> bool:
-    """Stier, dashboardet selv beskytter. `AccessGuard` lader dem passere."""
-    return (
-        path in ("/", "/login", PREFIX)
-        or path.startswith(PREFIX + "/")
-        or path.startswith(STATIC + "/")
-    )
+def is_app_path(path: str) -> bool:
+    """Stier, appen selv beskytter. `AccessGuard` lader dem passere."""
+    return path in ("/", PREFIX) or path.startswith(PREFIX + "/") or path.startswith(STATIC + "/")
 
 
 def check_settings(settings: Settings) -> None:
     from pantry_mcp.app import UnsafeConfig  # app importerer dette modul
 
-    if settings.dashboard_auth not in AUTH_MODES:
+    if settings.app_auth not in AUTH_MODES:
         raise UnsafeConfig(
-            f"PANTRY_DASHBOARD_AUTH er {settings.dashboard_auth!r}. Brug en af: {', '.join(AUTH_MODES)}."
+            f"PANTRY_APP_AUTH er {settings.app_auth!r}. Brug en af: {', '.join(AUTH_MODES)}."
         )
-    if settings.dashboard_auth == "none" and settings.host != LOOPBACK:
+    if settings.app_auth == "none" and settings.host != LOOPBACK:
         raise UnsafeConfig(
-            f"PANTRY_DASHBOARD_AUTH=none kræver PANTRY_HOST={LOOPBACK} bag en proxy som Tailscale Serve; "
-            f"ellers er dashboardet åbent for alle, der kan nå {settings.host}."
+            f"PANTRY_APP_AUTH=none kræver PANTRY_HOST={LOOPBACK} bag en proxy som Tailscale Serve; "
+            f"ellers er appen åben for alle, der kan nå {settings.host}."
         )
 
 
 def mount(app: FastAPI, settings: Settings) -> None:
-    """Montér dashboardet og /static. Kaldes før MCP-appen monteres på `/`."""
-    app.state.dashboard_settings = settings
+    """Montér appen og /static. Kaldes før MCP-appen monteres på `/`, og efter `app.state.oauth` er sat."""
+    app.state.app_settings = settings
     app.include_router(public)
     app.include_router(router)
     app.mount(STATIC, StaticFiles(directory=PACKAGE / "static"), name="static")
@@ -99,39 +102,57 @@ def mount(app: FastAPI, settings: Settings) -> None:
 
 
 class _Denied(Exception):
-    def __init__(self, status: int, title: str, message: str):
-        self.status, self.title, self.message = status, title, message
+    def __init__(self, status: int, title: str, message: str, login: str | None = None):
+        self.status, self.title, self.message, self.login = status, title, message, login
 
 
-def _session_value(token: str) -> str:
-    """Cookiens værdi: afledt af tokenet, så tokenet aldrig ligger i cookien, og et nyt token logger alle ud."""
-    return hmac.new(token.encode(), b"pantry-dashboard-v1", hashlib.sha256).hexdigest()
+def _settings(request: Request) -> Settings:
+    return request.app.state.app_settings
 
 
-def _bearer_ok(header: str | None, token: str) -> bool:
-    scheme, _, supplied = (header or "").partition(" ")
-    return scheme.lower() == "bearer" and hmac.compare_digest(supplied.strip().encode(), token.encode())
+def _oauth(request: Request) -> PantryOAuthProvider | None:
+    return request.app.state.oauth
+
+
+def _open(request: Request) -> bool:
+    """Ingen login: `none`, eller hverken token eller OAuth (så gælder localhost-reglen i stedet)."""
+    return _settings(request).app_auth == "none" or (_settings(request).token is None and _oauth(request) is None)
+
+
+async def _session_value(request: Request) -> str:
+    """Cookiens værdi: HMAC af tokenet med appens nøgle. Nyt token eller ny nøgle logger alle ud."""
+    async with request.app.state.db_lock:
+        key = auth.app_session_key(request.app.state.conn)
+    token = _settings(request).token or ""
+    return hmac.new(key, b"pantry-app-v1|" + token.encode(), hashlib.sha256).hexdigest()
+
+
+async def _session_ok(request: Request) -> bool:
+    cookie = request.cookies.get(COOKIE)
+    return bool(cookie) and hmac.compare_digest(cookie.encode(), (await _session_value(request)).encode())
+
+
+def _login_hint(request: Request) -> str:
+    if _oauth(request) is not None:
+        return "Log ind med Pantrys adgangskode."
+    return "Åbn login-linket (/app/login?token=…) på denne enhed én gang. Linket får du af den, der har sat Pantry op."
 
 
 async def require_access(request: Request) -> None:
-    settings: Settings = request.app.state.dashboard_settings
-    if settings.dashboard_auth == "none":
+    settings = _settings(request)
+    if settings.app_auth == "none":
         return
-    if settings.token is None:
+    if settings.token is None and _oauth(request) is None:
         from pantry_mcp.app import AccessGuard  # app importerer dette modul
 
         if not AccessGuard._local(request.scope):
-            raise _Denied(403, "Ingen adgang", "Uden PANTRY_TOKEN kan dashboardet kun åbnes på serveren selv.")
+            raise _Denied(403, "Ingen adgang", "Uden PANTRY_TOKEN og OAuth kan appen kun åbnes på serveren selv.")
         return
-    if _bearer_ok(request.headers.get("authorization"), settings.token):
+    if await bearer_ok(request.headers.get("authorization"), settings.token, _oauth(request)):
         return
-    cookie = request.cookies.get(COOKIE)
-    if cookie and hmac.compare_digest(cookie.encode(), _session_value(settings.token).encode()):
+    if await _session_ok(request):
         return
-    raise _Denied(
-        401, "Log ind",
-        "Åbn login-linket (/login?token=…) på denne telefon én gang. Linket får du af den, der har sat Pantry op.",
-    )
+    raise _Denied(401, "Log ind", _login_hint(request), login=LOGIN if _oauth(request) is not None else None)
 
 
 async def same_origin(request: Request) -> None:
@@ -140,13 +161,14 @@ async def same_origin(request: Request) -> None:
     hosts = {h for h in (request.headers.get("host"), request.headers.get("x-forwarded-host")) if h}
     netloc = urlsplit(origin).netloc if origin and origin != "null" else ""
     if not netloc or netloc not in hosts:
-        raise _Denied(403, "Afvist", "Handlingen kom ikke fra dashboardet selv og er ikke udført.")
+        raise _Denied(403, "Afvist", "Handlingen kom ikke fra appen selv og er ikke udført.")
 
 
 async def _denied(request: Request, exc: Exception) -> Response:
     assert isinstance(exc, _Denied)
     headers = {"WWW-Authenticate": "Bearer"} if exc.status == 401 else {}
-    return _page(request, "message.html", status=exc.status, headers=headers, title=exc.title, message=exc.message)
+    return _page(request, "message.html", status=exc.status, headers=headers, title=exc.title, message=exc.message,
+                 login=exc.login)
 
 
 async def _conn(request: Request) -> AsyncIterator[sqlite3.Connection]:
@@ -237,22 +259,47 @@ def _group_by_category(items: list[dict[str, Any]]) -> list[tuple[str, list[dict
 
 
 @public.get("/")
+@public.get(PREFIX)
 def root() -> RedirectResponse:
     return _redirect(PREFIX + "/")
 
 
-@public.get("/login")
-def login(request: Request, token: str = "") -> Response:
-    settings: Settings = request.app.state.dashboard_settings
-    if settings.dashboard_auth == "none" or settings.token is None:
+@public.get(LOGIN)
+async def login(request: Request, token: str = "") -> Response:
+    """`?token=` er login-linket. Uden token: formularen, når OAuth er slået til."""
+    if _open(request):
         return _redirect(PREFIX + "/")
-    if not token or not hmac.compare_digest(token.encode(), settings.token.encode()):
-        return _page(request, "message.html", status=401, title="Forkert login-link",
-                     message="Linket er forkert eller forældet. Bed om et nyt.")
+    if token:
+        expected = _settings(request).token
+        if expected is None or not hmac.compare_digest(token.encode(), expected.encode()):
+            return _page(request, "message.html", status=401, title="Forkert login-link",
+                         message="Linket er forkert eller forældet. Bed om et nyt.")
+        return await _logged_in(request)
+    if _oauth(request) is not None:
+        return _page(request, "login.html")
+    return _page(request, "message.html", status=401, title="Log ind", message=_login_hint(request))
+
+
+@public.post(LOGIN, dependencies=writes)
+async def login_password(request: Request, password: Annotated[str, Form()] = "") -> Response:
+    """Formularen: OAuth-adgangskoden. Deler spærringen efter forkerte forsøg med OAuth-login."""
+    oauth = _oauth(request)
+    if _open(request) or oauth is None:
+        return _redirect(LOGIN)
+    check = await oauth.check_password(password)
+    del password
+    if check == "locked":
+        return _page(request, "login.html", status=429, error=auth.LOCKED_MESSAGE)
+    if check == "wrong":
+        return _page(request, "login.html", status=401, error=auth.WRONG_MESSAGE)
+    return await _logged_in(request)
+
+
+async def _logged_in(request: Request) -> Response:
     resp = _redirect(PREFIX + "/")  # Fjerner tokenet fra adresselinjen og historikken.
     https = request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
-    resp.set_cookie(COOKIE, _session_value(settings.token), max_age=COOKIE_MAX_AGE, httponly=True,
-                    samesite="lax", secure=https, path="/")
+    resp.set_cookie(COOKIE, await _session_value(request), max_age=COOKIE_MAX_AGE, httponly=True,
+                    samesite="lax", secure=https, path=PREFIX)
     return resp
 
 
@@ -394,7 +441,7 @@ async def ean_lookup(request: Request, ean: str) -> JSONResponse:
     async with app.state.db_lock:
         hit = off.find_local(app.state.conn, ean)
     if hit is None:
-        settings: Settings = app.state.dashboard_settings
+        settings: Settings = app.state.app_settings
         hit = await anyio.to_thread.run_sync(lambda: off.lookup_ean(ean, enabled=settings.off_lookup))
     if hit is None:
         return JSONResponse({"found": False, "ean": ean}, headers=SECURITY_HEADERS)
@@ -520,7 +567,7 @@ EVENT_LABELS = {
     EventType.ADJUSTED: "Rettet", EventType.DISCARDED: "Kasseret",
 }
 SOURCE_LABELS = {
-    Source.MCP: "Claude", Source.DASHBOARD: "Dashboard", Source.IMPORT: "Import", Source.SCAN: "Scanning",
+    Source.MCP: "Claude", Source.APP: "Appen", Source.IMPORT: "Import", Source.SCAN: "Scanning",
     Source.ASSUMPTION: "Madplan",
 }
 

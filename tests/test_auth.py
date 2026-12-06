@@ -16,6 +16,7 @@ from mcp.client.streamable_http import streamable_http_client
 from mcp.shared.auth import AuthorizationCodeResult, OAuthClientInformationFull, OAuthClientMetadata, OAuthToken
 
 from pantry_mcp.app import JsonFormatter, UnsafeConfig, check_settings, create_app
+from pantry_mcp.cli import main
 from pantry_mcp.config import PasswordHash
 
 BASE = "http://127.0.0.1:8000"
@@ -308,6 +309,36 @@ async def test_expired_and_revoked_tokens_are_refused(oauth_settings):
                                                   "client_secret": client2["client_secret"]})
         assert revoke.status_code == 200
         assert not await passes_guard(http, tok2["access_token"])
+
+
+async def test_revoke_all_cli_logs_everyone_out_while_the_server_runs(oauth_settings, monkeypatch, capsys):
+    """`pantry-mcp revoke-all` i en anden proces: OAuth-tokens, koder og appens cookies holder op med at virke."""
+    async with running(oauth_settings) as (application, http):
+        _, tok = await tokens(http)
+        _, tok2 = await tokens(http)
+        client = await register(http)
+        await code_for(http, client, pkce()[1])  # en ubrugt kode
+        app_login = await http.post("/app/login", data={"password": PASSWORD}, headers={"Origin": BASE})
+        assert app_login.status_code == 303
+        assert (await http.get("/app/")).status_code == 200
+        assert await passes_guard(http, tok["access_token"])
+
+        monkeypatch.setenv("PANTRY_DB", str(oauth_settings.db_path))
+        main(["revoke-all"])
+        out = capsys.readouterr().out
+        assert "2 OAuth-logins (2 adgangstokens, 2 refresh-tokens) og 1 ubrugte login-koder" in out
+        assert "logget ud af appen" in out
+
+        assert not await passes_guard(http, tok["access_token"])
+        assert not await passes_guard(http, tok2["access_token"])
+        assert (await http.get("/app/")).status_code == 401
+        assert (await http.get("/app/", headers=bearer("test-token"))).status_code == 200  # PANTRY_TOKEN virker
+        conn = application.state.conn
+        assert conn.execute("SELECT COUNT(*) FROM oauth_tokens").fetchone()[0] == 0
+        assert conn.execute("SELECT COUNT(*) FROM oauth_codes").fetchone()[0] == 0
+
+        main(["revoke-all"])  # kan køres igen
+        assert "0 OAuth-logins" in capsys.readouterr().out
 
 
 async def test_oauth_routes_do_not_exist_without_oauth_settings(settings):

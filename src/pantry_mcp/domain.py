@@ -27,7 +27,7 @@ class EventType(StrEnum):
 
 class Source(StrEnum):
     MCP = "mcp"
-    DASHBOARD = "dashboard"
+    APP = "app"
     IMPORT = "import"
     SCAN = "scan"
     ASSUMPTION = "assumption"

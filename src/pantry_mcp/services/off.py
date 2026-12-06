@@ -2,7 +2,7 @@
 
 Til Open Food Facts sendes kun EAN-nummeret: ingen cookies, ingen brugerdata og en User-Agent
 uden personlige oplysninger (`pantry-mcp/<version>`). Med `OFF_LOOKUP=false` laves der intet kald.
-Netværksfejl, timeout og ukendte varer giver `None`, så dashboardet blot lader brugeren skrive navnet.
+Netværksfejl, timeout og ukendte varer giver `None`, så appen blot lader brugeren skrive navnet.
 """
 
 import logging
