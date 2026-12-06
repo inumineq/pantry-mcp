@@ -190,3 +190,13 @@ Ejer: `tools/resources.py`, `plugin/**`, `tests/test_resources.py`.
   over. Ingen tekst må antage, at HandleMCP eller BankMCP er installeret.
 
 ## Fase 3 (senere): dashboard, OAuth 2.1, stregkode. Planlægges, når fase 2 er merget.
+
+## Til sidst: projektsite på pantrymcp.dk
+
+Et site, der præsenterer projektet, med samme grundighed og pædagogik som handlemcp.dk:
+hvad det er, hvordan det installeres, hvordan det virker alene og sammen med andre MCP'er.
+
+Visuelt udtryk: Pantry er stedet, hvor vi opbevarer mad og varer, en livsnerve i hjemmet.
+Jordnært, afdæmpede farver og eget udtryk. Ingen generisk AI-æstetik. Udtrykket findes
+gennem en brainstorm- og prototypeproces med flere retninger side om side, før noget bygges.
+Starter først, når produktet virker (efter fase 2–3).
