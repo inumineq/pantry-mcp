@@ -191,7 +191,7 @@ button:disabled { opacity: .45; cursor: default; }
 label { display: grid; gap: 6px; font-size: 14px; font-weight: 600; }
 input, select, textarea { font: 400 16px/1.3 var(--sans); min-height: 48px; width: 100%; padding: 0 12px; border: 1px solid var(--ink);
                           border-radius: 0; background: var(--inside); color: var(--ink); appearance: none; -webkit-appearance: none; margin: 0; }
-input.mono, textarea.mono { font-family: var(--mono); font-weight: 500; font-size: 15px; }
+input.mono, textarea.mono { font-family: var(--mono); font-weight: 500; font-size: 16px; }
 textarea { padding: 12px; min-height: 96px; resize: vertical; }
 input::placeholder { color: var(--muted); opacity: 1; }
 input:focus-visible, textarea:focus-visible { outline: 2px solid var(--ink); outline-offset: -1px; box-shadow: 0 0 0 4px var(--butter); }
