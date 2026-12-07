@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}{{ item.product }}{% endblock %}
 {% block header %}
-<a class="square" href="/app/zone/{{ zone_id }}" aria-label="Til {{ item.location }}">{{ icon("back") }}</a>
+<a class="square" href="{{ app_root(request) }}zone/{{ zone_id }}" aria-label="Til {{ item.location }}">{{ icon("back") }}</a>
 <h1>{{ item.location }}</h1>
 {% endblock %}
 {% block main %}
@@ -13,21 +13,22 @@
       <p class="when"><span class="swatch" aria-hidden="true"></span>{{ f.label }}</p>
     </div>
     <p class="amount"><span class="mono">{{ item.quantity|num }} {{ item.unit }}</span>{% if item.label_code %}<span class="code mono">{{ item.label_code }}</span>{% endif %}</p>
+    <form method="dialog" class="sheet-close"><button class="square" aria-label="Luk">{{ icon("close") }}</button></form>
   </header>
   {% if item.note or item.reserved or item.brand %}
   <p class="facts">{% if item.brand %}{{ item.brand }}{% endif %}{% if item.brand and (item.note or item.reserved) %} · {% endif %}{% if item.note %}{{ item.note }}{% endif %}{% if item.note and item.reserved %} · {% endif %}{% if item.reserved %}{{ item.reserved|num }} {{ item.unit }} er reserveret til madplanen{% endif %}</p>
   {% endif %}
 
   <div class="pair">
-    <form method="post" action="/app/vare/{{ item.id }}/brugt" data-act="brugt" hx-boost="false">
+    <form method="post" action="{{ app_root(request) }}vare/{{ item.id }}/brugt" data-act="brugt" hx-boost="false">
       <button class="primary wide">Brugt</button>
     </form>
-    <form method="post" action="/app/vare/{{ item.id }}/halvt" data-act="halvt" hx-boost="false">
+    <form method="post" action="{{ app_root(request) }}vare/{{ item.id }}/halvt" data-act="halvt" hx-boost="false">
       <button class="wide">Halvt</button>
     </form>
   </div>
 
-  <form class="choice-group" method="post" action="/app/vare/{{ item.id }}/flyt" data-act="flyt" hx-boost="false">
+  <form class="choice-group" method="post" action="{{ app_root(request) }}vare/{{ item.id }}/flyt" data-act="flyt" hx-boost="false">
     <h3>Flyt til</h3>
     <div class="choices">
       {% for z in zones if z.name != item.location %}
@@ -36,7 +37,7 @@
     </div>
   </form>
 
-  <form class="choice-group" method="post" action="/app/vare/{{ item.id }}/kasser" data-act="kasser" hx-boost="false">
+  <form class="choice-group" method="post" action="{{ app_root(request) }}vare/{{ item.id }}/kasser" data-act="kasser" hx-boost="false">
     <h3>Kassér, fordi den</h3>
     <div class="choices">
       {% for r in discard_reasons %}

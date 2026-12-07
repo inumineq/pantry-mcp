@@ -3,7 +3,7 @@
 {% block title %}Optælling{% endblock %}
 {% block header %}
 {% if zone is none %}{{ super() }}{% else %}
-<a class="square" href="/app/optaelling" aria-label="Til alle zoner">{{ icon("back") }}</a>
+<a class="square" href="{{ app_root(request) }}optaelling" aria-label="Til alle zoner">{{ icon("back") }}</a>
 <h1>{{ zone.name }}</h1>
 {% if item %}<span class="top-count mono">{{ position }} af {{ total }}</span>{% endif %}
 {% endif %}
@@ -13,7 +13,7 @@
 <h1>Optælling</h1>
 <p class="lede">Vælg en zone, og gå den igennem én vare ad gangen. Du svarer bare, om varen stadig er der.</p>
 <div class="zones">
-  {% for z in zones %}{{ zone_tile(z, "/app/optaelling/" ~ z.id) }}{% endfor %}
+  {% for z in zones %}{{ zone_tile(z, app_root(request) ~ "optaelling/" ~ z.id) }}{% endfor %}
 </div>
 
 {% elif item %}
@@ -24,14 +24,14 @@
   <p class="count-amount mono">{{ item.quantity|num }} {{ item.unit }}</p>
   <h2 class="count-name">{{ item.product }}?</h2>
   <p class="when"><span class="swatch" aria-hidden="true"></span>{{ f.label }}{% if item.label_code %} · <span class="mono">{{ item.label_code }}</span>{% endif %}</p>
-  <form method="post" action="/app/optaelling/{{ zone.id }}/{{ item.id }}">
+  <form method="post" action="{{ app_root(request) }}optaelling/{{ zone.id }}/{{ item.id }}">
     <input type="hidden" name="done" value="{{ done }}">
     <div class="pair">
       <button class="primary" name="answer" value="ja">Ja</button>
       <button name="answer" value="nej">Nej, væk</button>
     </div>
   </form>
-  <form class="inline" method="post" action="/app/optaelling/{{ zone.id }}/{{ item.id }}">
+  <form class="inline" method="post" action="{{ app_root(request) }}optaelling/{{ zone.id }}/{{ item.id }}">
     <input type="hidden" name="done" value="{{ done }}">
     <input type="hidden" name="answer" value="maengde">
     <label>Anden mængde{% if item.unit %} ({{ item.unit }}){% endif %}
@@ -39,7 +39,7 @@
     </label>
     <button>Gem</button>
   </form>
-  <a class="button wide quiet-button" href="/app/optaelling/{{ zone.id }}?done={{ (done ~ ',' if done else '') ~ item.id }}">Spring over</a>
+  <a class="button wide quiet-button" href="{{ app_root(request) }}optaelling/{{ zone.id }}?done={{ (done ~ ',' if done else '') ~ item.id }}">Spring over</a>
 </article>
 
 {% else %}
@@ -50,8 +50,8 @@
   {% if total %}<p class="muted">{{ total }} {{ 'vare' if total == 1 else 'varer' }} ligger her nu.</p>{% else %}<p class="muted">Zonen er tom.</p>{% endif %}
 </section>
 <div class="stack">
-  {% if next_zone %}<a class="button primary wide" href="/app/optaelling/{{ next_zone.id }}">Videre til {{ next_zone.name }}</a>{% endif %}
-  <a class="button wide" href="/app/optaelling">Alle zoner</a>
+  {% if next_zone %}<a class="button primary wide" href="{{ app_root(request) }}optaelling/{{ next_zone.id }}">Videre til {{ next_zone.name }}</a>{% endif %}
+  <a class="button wide" href="{{ app_root(request) }}optaelling">Alle zoner</a>
 </div>
 {% endif %}
 {% endblock %}

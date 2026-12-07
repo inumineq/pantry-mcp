@@ -4,10 +4,14 @@
 <section class="solo">
   <h1>Log ind</h1>
   {% if error %}<p class="banner error" role="alert">{{ error }}</p>{% endif %}
-  <form class="form" method="post" action="/app/login" hx-boost="false">
+  <form class="form" method="post" action="{{ url_for('login_password').path }}" hx-boost="false">
     <label>Adgangskode
       <input type="password" name="password" autocomplete="current-password" required autofocus>
     </label>
+    <label>Navn på denne enhed
+      <input name="name" value="{{ name or '' }}" maxlength="40" autocomplete="off" placeholder="fx Annes iPhone">
+    </label>
+    <p class="hint">Navnet står i historikken ved det, du gør, og under Enheder, hvor enheden kan logges ud.</p>
     <button class="button primary wide" type="submit">Log ind</button>
   </form>
 </section>

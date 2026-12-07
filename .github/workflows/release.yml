@@ -1,7 +1,9 @@
 # Udgivelse ved et tag som v0.2.0:
 #   1. Tests, og tagget skal svare til __version__ i src/pantry_mcp/__init__.py.
-#   2. Wheel og sdist bygges og udgives på PyPI med Trusted Publishing (ingen token-secret).
-#   3. Docker-image til ghcr.io/<ejer>/pantry-mcp for linux/amd64 og linux/arm64.
+#   2. Docker-image til ghcr.io/<ejer>/pantry-mcp for linux/amd64 og linux/arm64.
+#   3. Wheel og sdist bygges og udgives på PyPI med Trusted Publishing (ingen token-secret).
+#      PyPI kommer efter Docker, fordi en version kun kan udgives én gang på PyPI. Et image kan
+#      bygges og udgives igen.
 #   4. GitHub release med wheel og sdist vedhæftet.
 #
 # Engangsopsætning på PyPI: tilføj en "trusted publisher" for projektet pantry-mcp med
@@ -20,8 +22,8 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
       - name: Tag svarer til pakkens version
         run: |
           version=$(uv run --no-project python -c "import re, pathlib; print(re.search(r'__version__ = \"(.+)\"', pathlib.Path('src/pantry_mcp/__init__.py').read_text())[1])")
@@ -30,13 +32,13 @@ jobs:
       - run: uv run ruff check .
       - run: uv run pytest -q
       - run: uv build
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: dist
           path: dist/
 
   pypi:
-    needs: build
+    needs: [build, docker]
     runs-on: ubuntu-latest
     environment:
       name: pypi
@@ -44,11 +46,11 @@ jobs:
     permissions:
       id-token: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: dist
           path: dist/
-      - uses: pypa/gh-action-pypi-publish@release/v1
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
 
   docker:
     needs: build
@@ -57,23 +59,23 @@ jobs:
       contents: read
       packages: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: docker/setup-qemu-action@v3
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/login-action@v3
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3.7.0
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - id: meta
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5.10.0
         with:
           images: ghcr.io/${{ github.repository_owner }}/pantry-mcp
           tags: |
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
             type=raw,value=latest,enable=${{ !contains(github.ref_name, '-') }}
-      - uses: docker/build-push-action@v6
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: .
           platforms: linux/amd64,linux/arm64
@@ -89,7 +91,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: dist
           path: dist/
@@ -101,3 +103,19 @@ jobs:
           case "$GITHUB_REF_NAME" in *-*) prerelease="--prerelease" ;; esac
           gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" \
             --title "$GITHUB_REF_NAME" --generate-notes $prerelease
+
+  home-assistant:
+    needs: github-release
+    if: github.repository == 'inumineq/pantry-mcp' && !contains(github.ref_name, '-')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Opdatér Home Assistant-appen
+        env:
+          GH_TOKEN: ${{ secrets.PANTRY_HA_RELEASE_TOKEN }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "Home Assistant-workflowet kan startes manuelt i inumineq/pantry-mcp-homeassistant."
+            exit 0
+          fi
+          gh workflow run pantry-release.yml --repo inumineq/pantry-mcp-homeassistant \
+            -f "version=${GITHUB_REF_NAME#v}"

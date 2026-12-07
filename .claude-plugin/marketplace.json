@@ -1,0 +1,14 @@
+{
+  "name": "pantry-mcp",
+  "description": "Pantry MCP: husstandens lager i Claude Code.",
+  "owner": {
+    "name": "inumineq"
+  },
+  "plugins": [
+    {
+      "name": "pantry",
+      "source": "./plugin",
+      "description": "Pantry MCP-serveren og skills til lager, madplan og lager fra netordrer."
+    }
+  ]
+}

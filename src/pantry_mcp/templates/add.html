@@ -5,10 +5,10 @@
 
 {% if added %}
 <p class="banner ok" role="status" data-haptic>Lagt i {{ added.location }}: {{ added.quantity|num }} {{ added.unit }} {{ added.product }}.
-  <a href="/app/zone/{{ form.location or '' }}">Se zonen</a></p>
+  <a href="{{ app_root(request) }}zone/{{ form.location or '' }}">Se zonen</a></p>
 {% endif %}
 
-{% with action = "/app/tilfoej", submit_label = "Læg på lager" %}{% include "_add_form.html" %}{% endwith %}
+{% with action = app_root(request) ~ "tilfoej", submit_label = "Læg på lager" %}{% include "_add_form.html" %}{% endwith %}
 
-<p class="aside">Har du mange varer? <a href="/app/udpak">Pak en levering ud</a></p>
+<p class="aside">Har du mange varer? <a href="{{ app_root(request) }}udpak">Pak en levering ud</a></p>
 {% endblock %}

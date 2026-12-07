@@ -10,15 +10,15 @@ claude.ai forbinder fra Anthropics servere, ikke fra din telefon eller computer.
 
 1. **serveren kunne nås fra internettet over HTTPS.** En adresse, der kun findes på dit tailnet
    eller dit lokalnet, virker ikke.
-2. **OAuth være slået til.** Det sker, når begge disse er sat:
+2. **OAuth være slået til.** Det sker, når `PANTRY_PUBLIC_URL` er sat:
 
    | Variabel | Eksempel | Betydning |
    | --- | --- | --- |
    | `PANTRY_PUBLIC_URL` | `https://pantry.example.com` | Den offentlige adresse. Kun `https://` og host, ingen sti. |
-   | `PANTRY_OAUTH_PASSWORD` | `change-me` | Adgangskoden på login-siden. Brug en lang, unik adgangskode. |
+   | `PANTRY_OAUTH_PASSWORD` | tom | Adgangskoden på login-siden. Tom: du vælger den på opsætningssiden ved første start ([app.md](app.md#første-gang)). Sætter du den selv, skal den have mindst 16 tegn. |
 
-   Er kun den ene sat, nægter serveren at starte. `PANTRY_TOKEN` virker stadig som bearer ved
-   siden af OAuth.
+   Har du selv sat `PANTRY_TOKEN`, skal du også sætte `PANTRY_OAUTH_PASSWORD`, ellers nægter
+   serveren at starte. Tokenet virker stadig som bearer ved siden af OAuth.
 
 ## Gør serveren offentlig
 
@@ -31,11 +31,11 @@ tailnettets policy (se [Funnel i tailscale.md](tailscale.md#funnel-valgfrit)), o
 ```bash
 TS_SERVE_FILE=serve.funnel.json
 PANTRY_PUBLIC_URL=https://pantry.<dit-tailnet>.ts.net
-PANTRY_OAUTH_PASSWORD=change-me
 ```
 
 `PANTRY_APP_AUTH` skal være `token` (standard). Med `none` nægter serveren at starte, fordi appen
-ellers ville være åben for hele internettet. Du logger ind i appen med `PANTRY_OAUTH_PASSWORD`.
+ellers ville være åben for hele internettet. Du logger ind i appen med samme adgangskode som i
+claude.ai.
 
 Hent `serve.funnel.json` til samme mappe som compose-filen, og genstart:
 
@@ -50,10 +50,13 @@ og sender videre til Pantry. Opsætningen står i
 
 ```bash
 PANTRY_PUBLIC_URL=https://pantry.example.com
-PANTRY_OAUTH_PASSWORD=change-me
 ```
 
 og genstart med `docker compose up -d`.
+
+Er Pantry ikke sat op endnu, så gør det nu: find engangskoden med `docker compose logs pantry`, og
+åbn `<PANTRY_PUBLIC_URL>/app/opsaetning`. Når adgangskoden er valgt, viser siden adressen til
+connectoren.
 
 Tjek fra en maskine uden for dit netværk (fx telefonen på mobildata uden Tailscale):
 
@@ -79,10 +82,11 @@ Menuerne i claude.ai ændrer sig af og til. Navnene her er de nuværende.
    Altså `<PANTRY_PUBLIC_URL>/mcp`, præcis med samme host som `PANTRY_PUBLIC_URL`. Felterne
    til OAuth client ID og secret (under avancerede indstillinger) skal være tomme: Claude
    registrerer sig selv hos Pantry.
-3. Vælg **Connect**. claude.ai åbner Pantrys login-side, "Giv adgang til Pantry". Den viser
-   klientens navn og adressen, du sendes tilbage til.
-4. Skriv `PANTRY_OAUTH_PASSWORD`, og tryk **Log ind**. Du sendes tilbage til claude.ai, og
-   connectoren står som forbundet.
+3. Vælg **Connect**. claude.ai åbner Pantrys login-side, "Giv adgang til Pantry". Den viser med
+   fed skrift, hvem der får adgang, fx **claude.ai**. Står der **Ukendt modtager**, er det ikke
+   Claude, der beder om adgang. Så luk siden uden at logge ind.
+4. Skriv adgangskoden, og tryk **Log ind**. Du sendes tilbage til claude.ai, og connectoren står
+   som forbundet.
 
 Hvad der sker ved login: Pantry giver Claude et adgangstoken, der gælder en time, og et
 refresh-token, der gælder 30 dage. Claude fornyr dem automatisk, så du forbliver logget ind,
@@ -108,7 +112,7 @@ Du behøver ikke claude.ai eller en offentlig server for at bruge Pantry med Cla
 
 | Klient | Lokalt | Remote med bearer-token |
 | --- | --- | --- |
-| Claude Code | `claude mcp add --scope user pantry -- uvx pantry-mcp` | `claude mcp add --scope user --transport http pantry <url>/mcp --header "Authorization: Bearer <PANTRY_TOKEN>"` |
+| Claude Code | `claude mcp add --scope user pantry -- uvx pantry-mcp` | `claude mcp add --scope user --transport http pantry <url>/mcp --header "Authorization: Bearer <token>"` |
 | Claude Desktop | `uvx pantry-mcp` i konfigurationen | Broen `mcp-remote` med `--header` |
 
 Konfigurationen til Claude Desktop står i [self-hosting.md, afsnit A](self-hosting.md#a-lokalt-over-stdio)
@@ -128,12 +132,12 @@ ovenfor og kræver altså også en offentlig server.
   når du bruger claude.ai. Det gør de også, når Claude Code eller Claude Desktop læser dem, for
   modellen kører hos Anthropic. Forskellen er, at selve serveren ikke er offentlig på de andre
   veje.
-- **`PANTRY_TOKEN` virker også udefra.** Bearer-tokenet giver fuld adgang til `/mcp` og
-  `/api/v1` og bruges i Pantry-appens login-link. Når serveren er offentlig, skal det være langt
-  og tilfældigt.
-- **Adgangskoden åbner også appen.** Med OAuth slået til kan du logge ind i Pantry-appen på
-  `/app/login` med `PANTRY_OAUTH_PASSWORD` ([app.md](app.md#adgangskoden)). Spærringen efter
-  forkerte forsøg gælder samlet for appen og claude.ai.
+- **Tokenet virker også udefra.** Bearer-tokenet giver fuld adgang til `/mcp` og `/api/v1`. Det
+  token, Pantry selv laver, er langt og tilfældigt. Sætter du `PANTRY_TOKEN` selv, nægter en
+  offentlig server at starte med et token under 16 tegn.
+- **Adgangskoden åbner også appen.** Du logger ind i Pantry-appen på `/app/login` med samme
+  adgangskode ([app.md](app.md#adgangskoden)). Spærringen efter forkerte forsøg gælder samlet for
+  appen og claude.ai.
 
 Vil du ikke have en offentlig server, så brug stdio eller dit tailnet og spring claude.ai over.
 
@@ -157,7 +161,7 @@ curl -si -X POST https://pantry.example.com/mcp | grep -i www-authenticate
 
 - `Bearer resource_metadata="https://pantry.example.com/.well-known/oauth-protected-resource/mcp"`:
   OAuth er slået til, og claude.ai kan finde login-siden.
-- Kun `Bearer`: OAuth er ikke slået til. Tjek, at begge variabler står i `.env`, og at
+- Kun `Bearer`: OAuth er ikke slået til. Tjek, at `PANTRY_PUBLIC_URL` står i `.env`, og at
   containeren er genstartet.
 
 Får claude.ai 401, efter at connectoren har virket, er tokens ryddet eller udløbet. Forbind
@@ -166,7 +170,8 @@ connectoren igen fra indstillingerne.
 **Login afvist.**
 
 - "Forkert adgangskode.": adgangskoden er forkert. Pantry læser `PANTRY_OAUTH_PASSWORD` ved
-  start, så efter en ændring skal containeren genstartes.
+  start, så efter en ændring skal containeren genstartes. Har du glemt den, du valgte ved
+  opsætningen, så sæt `PANTRY_OAUTH_PASSWORD`. Den vinder.
 - "For mange forkerte forsøg. Vent et kvarter.": spærringen fra privatlivsafsnittet. Vent, eller
   genstart serveren (spærringen ligger kun i hukommelsen).
 - "Login-anmodningen er udløbet": login-siden har været åben i mere end 10 minutter, eller den er
@@ -181,11 +186,14 @@ connectoren igen fra indstillingerne.
 3. Er connector-URL'en `<PANTRY_PUBLIC_URL>/mcp`, med samme host? Pantry afviser login til en
    anden adresse end sin egen `/mcp`.
 4. Bag egen proxy: er buffering slået fra (nginx `proxy_buffering off`)? MCP bruger streams.
+5. Svarer `/register` med 429 og "For mange registreringer"? Pantry tager højst 10 nye
+   registreringer i timen pr. afsender. Vent en time, og forbind igen.
 
 ## Tilbagekald adgang
 
-Pantry har ét login og kender ikke forskel på enheder. Tilbagekaldelse gælder derfor alle
-forbindelser, der er logget ind med OAuth.
+OAuth-logins har ingen navne i Pantry. Tilbagekaldelse gælder derfor alle forbindelser, der er
+logget ind med OAuth. Telefoner og browsere i Pantry-appen kan logges ud én ad gangen
+([app.md](app.md#enheder)).
 
 **Fjern connectoren i claude.ai.** Det stopper Claude i at bruge den. Pantry har standard-
 endpointet `/revoke` (RFC 7009), som en klient kan kalde for at ugyldiggøre sine tokens. Om
@@ -201,25 +209,27 @@ docker compose exec pantry pantry-mcp revoke-all
 (Tilføj `-f compose.tailscale.yaml` efter `docker compose` i Tailscale-varianten. Uden Docker:
 `pantry-mcp revoke-all` med samme `PANTRY_DB` som serveren.)
 
-Kommandoen sletter alle OAuth-tokens og ubrugte login-koder og skifter nøglen bag Pantry-appens
-cookies, så også appen er logget ud på alle enheder ([app.md](app.md#log-alle-ud)). Den skriver,
-hvad den slettede, fx:
+Kommandoen sletter alle OAuth-tokens og ubrugte login-koder og alle enheder og invitationer i
+Pantry-appen, så også appen er logget ud overalt ([app.md](app.md#log-alle-ud)). Den skriver, hvad
+den slettede, fx:
 
 ```text
 Slettet: 1 OAuth-logins (1 adgangstokens, 1 refresh-tokens) og 0 ubrugte login-koder.
-Appens cookie-nøgle er skiftet: alle er logget ud af appen.
-PANTRY_TOKEN virker stadig. Skift det, hvis det er sluppet ud.
+Slettet: 3 enheder og 0 ubrugte invitationer. Appens cookie-nøgle er skiftet.
+Alle er logget ud af appen. Tokenet og adgangskoden virker stadig. Skift dem, hvis de er sluppet ud.
 ```
 
 Bagefter skal connectoren i claude.ai forbindes igen.
 
-**Skift adgangskoden.** Sæt en ny `PANTRY_OAUTH_PASSWORD`, og genstart. Det forhindrer nye
+**Skift adgangskoden.** Sæt en ny `PANTRY_OAUTH_PASSWORD`, og genstart. Den vinder over den, du
+valgte ved opsætningen. Det forhindrer nye
 logins med den gamle adgangskode, men allerede udstedte tokens og app-cookies virker videre. Kør
 derfor også `pantry-mcp revoke-all`.
 
-**Slå OAuth fra.** Tøm `PANTRY_PUBLIC_URL` og `PANTRY_OAUTH_PASSWORD`, og genstart. Så afvises
+**Slå OAuth fra.** Tøm `PANTRY_PUBLIC_URL`, og genstart. Så afvises
 alle OAuth-tokens, og login-siden findes ikke længere. Med Funnel: sæt også
 `TS_SERVE_FILE=serve.json`, så serveren ikke længere er offentlig.
 
-**Skift `PANTRY_TOKEN`**, hvis du tror, bearer-tokenet er sluppet ud. Det logger også alle
-telefoner ud af Pantry-appen ([app.md](app.md#adgang)).
+**Skift `PANTRY_TOKEN`**, hvis du tror, bearer-tokenet er sluppet ud. Har Pantry selv lavet
+tokenet, så sæt `PANTRY_TOKEN` til et nyt. Det vinder over det gemte. Det logger også telefoner
+ud, der loggede ind med login-linket før version 0.2.

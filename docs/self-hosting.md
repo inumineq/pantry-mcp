@@ -66,35 +66,55 @@ linux/arm64 (fx Raspberry Pi 4/5).
 ```bash
 mkdir pantry && cd pantry
 curl -fsSLO https://raw.githubusercontent.com/inumineq/pantry-mcp/master/deploy/compose.yaml
-curl -fsSL  https://raw.githubusercontent.com/inumineq/pantry-mcp/master/deploy/.env.example -o .env
-```
-
-Åbn `.env`, og sæt `PANTRY_TOKEN` til et langt, tilfældigt token:
-
-```bash
-python3 -c "import secrets; print(secrets.token_urlsafe(32))"
 ```
 
 Start og tjek:
 
 ```bash
 docker compose up -d
-curl http://127.0.0.1:8000/healthz     # {"status":"ok","schema_version":1}
+curl http://127.0.0.1:8000/healthz     # {"status":"ok","schema_version":...}
 ```
 
-MCP-endpointet er `http://127.0.0.1:8000/mcp` og kræver headeren
-`Authorization: Bearer <PANTRY_TOKEN>`. Fra Claude Code på samme maskine:
+Du skal ikke lave en `.env`. Ved første start laver Pantry selv et langt token og en adgangskode og
+gemmer dem i databasen. Loggen viser en engangskode til opsætningen:
+
+```bash
+docker compose logs pantry | grep engangskoden
+```
+
+Åbn `http://127.0.0.1:8000/app/opsaetning`, skriv koden, og vælg adgangskoden. Derefter er siden
+lukket for altid. Se [Første gang i app.md](app.md#første-gang).
+
+MCP-endpointet er `http://127.0.0.1:8000/mcp` og kræver headeren `Authorization: Bearer <token>`.
+`docker compose exec pantry pantry-mcp token` viser tokenet. Fra Claude Code på samme maskine:
 
 ```bash
 claude mcp add --scope user --transport http pantry http://127.0.0.1:8000/mcp \
-  --header "Authorization: Bearer <PANTRY_TOKEN>"
+  --header "Authorization: Bearer $(docker compose exec -T pantry pantry-mcp token)"
+```
+
+Vil du selv bestemme token, adgangskode eller andre indstillinger, så hent `.env.example` som `.env`,
+og udfyld det, du har brug for. Værdier i `.env` vinder altid over dem, Pantry har lavet:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/inumineq/pantry-mcp/master/deploy/.env.example -o .env
 ```
 
 Porten lytter kun på `127.0.0.1`. Til andre enheder: brug C eller D. Sæt ikke bare
-`PANTRY_BIND=0.0.0.0`: så sendes tokenet ukrypteret over netværket.
+`PANTRY_BIND=0.0.0.0`: så sendes token og adgangskode ukrypteret over netværket.
 
-Har du klonet repoet, så kør i stedet `docker compose -f deploy/compose.yaml up -d` fra roden med
-`deploy/.env`.
+Har du klonet repoet, så kør i stedet `docker compose -f deploy/compose.yaml up -d` fra roden, evt.
+med `deploy/.env`.
+
+Databasen ligger i volumet `pantry-data`. Vil du hellere have den i en mappe på værten
+(`./data:/data` i stedet for `pantry-data:/data`), så skal mappen ejes af uid 10001, som Pantry
+kører som i containeren:
+
+```bash
+mkdir data && sudo chown 10001 data
+```
+
+Ellers stopper Pantry med en besked om, at den ikke kan skrive i `/data`.
 
 ## C. Med Tailscale
 
@@ -108,7 +128,9 @@ Hele vejledningen, med auth-nøgle, tags, policy, telefonen og Claude-klienterne
 ## D. Bag egen reverse proxy med HTTPS
 
 Kør B, og lad din proxy terminere HTTPS og sende videre til `127.0.0.1:8000`. Behold
-`PANTRY_BIND=127.0.0.1`, når proxyen kører på samme maskine. Tokenet kræves stadig. Fra Claude
+`PANTRY_BIND=127.0.0.1`, når proxyen kører på samme maskine. Tokenet kræves stadig. Sætter proxyen
+`Host` uden port på en anden port end 443, så send porten med, fx `proxy_set_header Host $http_host;`
+i nginx, ellers afviser appen formularer med "Afvist". Fra Claude
 Code og Claude Desktop forbinder du som i [tailscale.md](tailscale.md#claude-desktop-og-claude-code-via-tailnettet),
 blot med din egen adresse.
 
@@ -188,8 +210,8 @@ Tag backup først. Nye versioner opgraderer databasen automatisk ved start.
 Serveren eksporterer alle tabeller som JSON eller som en zip med én CSV pr. tabel:
 
 ```bash
-curl -H "Authorization: Bearer <PANTRY_TOKEN>" -o pantry.json "http://127.0.0.1:8000/api/v1/export"
-curl -H "Authorization: Bearer <PANTRY_TOKEN>" -o pantry.zip  "http://127.0.0.1:8000/api/v1/export?format=csv"
+curl -H "Authorization: Bearer <token>" -o pantry.json "http://127.0.0.1:8000/api/v1/export"
+curl -H "Authorization: Bearer <token>" -o pantry.zip  "http://127.0.0.1:8000/api/v1/export?format=csv"
 ```
 
 Alt ligger i SQLite, så ethvert SQLite-værktøj kan også læse det. Hele databasen som SQL:

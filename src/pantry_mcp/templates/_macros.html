@@ -1,5 +1,5 @@
-{% macro zone_tile(z, href) %}
-<a class="zone" href="{{ href }}">
+{% macro zone_tile(z, href, quiet=false) %}
+<a class="zone{% if quiet %} quiet{% endif %}" href="{{ href }}">
   <span class="zone-art">{% include "art/zone-" ~ z.kind ~ ".svg" ignore missing %}</span>
   <span class="zone-name">{{ z.name }}</span>
   <span class="zone-count"><b class="mono" data-count="{{ z['items'] }}">{{ z['items'] }}</b> {{ 'vare' if z['items'] == 1 else 'varer' }}</span>

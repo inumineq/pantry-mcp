@@ -1,36 +1,61 @@
 {% extends "base.html" %}
-{% from "_macros.html" import empty, progress %}
+{% from "_macros.html" import progress, empty %}
 {% block title %}Indkøb{% endblock %}
+
+{% macro line_row(line) %}
+<li class="line{% if line and line.checked %} checked{% endif %}" data-key="{{ line.key if line else '' }}">
+  <label class="row">
+    <input type="checkbox" data-check {% if line and line.checked %}checked{% endif %}>
+    <span class="box" aria-hidden="true">{{ icon("check", 18) }}</span>
+    <span class="grow"><strong data-title>{{ line.title if line }}</strong><small data-note>{{ line.note if line }}</small></span>
+    <span class="mono" data-amount>{{ line.amount if line }}</span>
+  </label>
+  <button type="button" class="ghost" data-remove aria-label="Fjern linjen" {% if not line or line.kind != "free" %}hidden{% endif %}>{{ icon("close", 18) }}</button>
+  <div class="choice" data-choice hidden>
+    <p data-question></p>
+    <div class="choices stacked" data-candidates></div>
+    <form class="add-line" data-choose-name autocomplete="off">
+      <input name="name" maxlength="200" placeholder="Anden vare" required>
+      <button>Vælg</button>
+    </form>
+  </div>
+</li>
+{% endmacro %}
+
 {% block main %}
-<h1>Indkøb</h1>
-{% if suggestions %}
-<section data-shopping>
-  <p class="flow-status"><span class="mono"><span data-checked>0</span> af {{ suggestions|length }}</span> i kurven</p>
-  {{ progress(0, suggestions|length, "Varer i kurven") }}
-  <ul class="rows checklist">
-    {% for s in suggestions %}
-    <li>
-      <label class="row">
-        <input type="checkbox" data-line="{{ s.search_term or s.name }}: {{ s.missing|num }} {{ s.unit }}">
-        <span class="box" aria-hidden="true">{{ icon("check", 18) }}</span>
-        <span class="grow"><strong>{{ s.name }}</strong>{% if s.preferred_store %}<small>{{ s.preferred_store }}</small>{% endif %}
-          {% if s.uncertain %}<small>Der ligger også noget i en anden enhed, som ikke er talt med.</small>{% endif %}</span>
-        <span class="mono">{{ s.missing|num }} {{ s.unit }}</span>
-      </label>
-    </li>
-    {% endfor %}
+{% set checked = state.lines | selectattr("checked") | list | length %}
+{% set total = state.lines | length %}
+<section data-shopping data-state='{{ state|tojson }}' {% if offline %}data-offline-shell{% endif %} hx-boost="false">
+  <h1>Indkøb</h1>
+  <p class="flow-status"><span class="mono"><span data-checked>{{ checked }}</span> af <span data-total>{{ total }}</span></span> i kurven</p>
+  <p class="banner" data-offline role="status" {% if not offline %}hidden{% endif %}>Ingen forbindelse til Pantry.</p>
+  {{ progress(checked, total, "Varer i kurven") }}
+
+  <form class="add-line" data-add-line autocomplete="off">
+    <input name="text" maxlength="200" required enterkeyhint="done"
+           placeholder="Skriv fx bagepapir eller 2 mælk" aria-label="Ny linje">
+    <button class="icon" aria-label="Tilføj">{{ icon("plus", 20) }}</button>
+  </form>
+
+  <ul class="rows checklist" data-lines>
+    {% for line in state.lines %}{{ line_row(line) }}{% endfor %}
   </ul>
-  <p class="banner ok" data-all-checked role="status" hidden>Alt er i kurven. <a href="/app/udpak">Pak varerne ud, når de kommer hjem</a></p>
+  <div data-empty {% if total %}hidden{% endif %}>
+    {% call empty("done", "Intet mangler.", "Alle varer på baselinen er på lager. Skriv selv, hvad I mangler.") %}{% endcall %}
+  </div>
+
   <div class="stack">
-    <button type="button" class="primary wide" data-copy>{{ icon("copy", 20) }}Kopiér liste</button>
+    <button type="button" class="primary wide" data-stock {% if not checked %}disabled{% endif %}>
+      {{ icon("box", 20) }}<span data-stock-label>Læg de afkrydsede på lager</span></button>
+    <button type="button" class="wide" data-copy>{{ icon("copy", 20) }}Kopiér liste</button>
     <p class="hint" data-copy-status role="status"></p>
   </div>
   <details>
     <summary>Vis som tekst</summary>
-    <textarea class="mono" readonly rows="{{ suggestions|length + 1 }}" data-copy-text>{{ text }}</textarea>
+    <textarea class="mono" readonly data-copy-text>{% for line in state.lines if not line.checked %}{{ line.copy }}
+{% endfor %}</textarea>
   </details>
+
+  <template data-line-template>{{ line_row(none) }}</template>
 </section>
-{% else %}
-{% call empty("done", "Intet mangler.", "Alle varer på baselinen er på lager.") %}{% endcall %}
-{% endif %}
 {% endblock %}

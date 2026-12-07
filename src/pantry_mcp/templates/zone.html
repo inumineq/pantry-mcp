@@ -2,15 +2,15 @@
 {% from "_macros.html" import empty %}
 {% block title %}{{ zone.name }}{% endblock %}
 {% block header %}
-<a class="square" href="/app/" aria-label="Til lageret">{{ icon("back") }}</a>
+<a class="square" href="{{ app_root(request) }}" aria-label="Til lageret">{{ icon("back") }}</a>
 <h1>{{ zone.name }}</h1>
 <span class="top-count mono">{{ count }}</span>
-<a class="button small" href="/app/tilfoej?zone={{ zone.id }}">{{ icon("plus", 18) }}Tilføj</a>
+<a class="button small" href="{{ app_root(request) }}tilfoej?zone={{ zone.id }}">{{ icon("plus", 18) }}Tilføj</a>
 {% endblock %}
 {% block main %}
 {% if not groups %}
 {% call empty("empty", zone.name ~ " er tom.", "Scan en vare, eller skriv den ind.") %}
-<a class="button primary" href="/app/tilfoej?zone={{ zone.id }}">Tilføj vare</a>
+<a class="button primary" href="{{ app_root(request) }}tilfoej?zone={{ zone.id }}">Tilføj vare</a>
 {% endcall %}
 {% endif %}
 {% for category, items in groups %}

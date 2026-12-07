@@ -4,7 +4,6 @@ import random
 from datetime import datetime, timedelta
 
 import pytest
-from mcp.server.mcpserver.exceptions import ToolError
 
 from pantry_mcp import clock
 from pantry_mcp.domain import Ambiguous, PantryError
@@ -95,6 +94,17 @@ def test_add_does_not_turn_a_new_name_into_a_longer_known_one(conn):
     add(conn, "Æggenudler", 1, "skab", unit="pakke")
     assert add(conn, "Æg", 10, "køl")["product"] == "Æg"
     assert conn.execute("SELECT COUNT(*) FROM aliases").fetchone()[0] == 0
+
+
+def test_add_with_product_id_uses_that_product_even_when_the_name_is_shared(conn):
+    for brand in ("Mejeri A", "Mejeri B"):
+        conn.execute("INSERT INTO products (name, brand, created_at) VALUES ('Letmælk', ?, 'x')", (brand,))
+    with pytest.raises(Ambiguous):
+        add(conn, "Letmælk", 1, "køl")
+    chosen = conn.execute("SELECT id FROM products WHERE brand = 'Mejeri B'").fetchone()[0]
+    assert add(conn, "Letmælk", 1, "køl", product_id=chosen)["product_id"] == chosen
+    with pytest.raises(PantryError):
+        add(conn, "Letmælk", 1, "køl", product_id=999)
 
 
 def test_add_logs_an_added_event_with_source_ref(conn):
@@ -511,8 +521,9 @@ async def test_tools_reject_non_finite_numbers(server, conn):
                        ("adjust_stock", {"ref": "smør", "quantity": math.nan}),
                        ("move_stock", {"ref": "smør", "to_location": "fryser", "quantity": math.nan}),
                        ("discard_stock", {"ref": "smør", "reason": "mugnet", "amount": math.inf})]:
-        with pytest.raises(ToolError, match="finite number"):
-            await server.call_tool(name, args)
+        res = await call(server, name, **args)
+        assert res["status"] == "error" and "skal være et endeligt tal" in res["message"]
+    assert stock.stock_view(conn, 1)["quantity"] == 2
 
 
 async def test_tool_errors_are_structured(server):

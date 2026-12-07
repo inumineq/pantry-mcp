@@ -1,18 +1,18 @@
 """Import, baseline og indkøbsforslag (WP3). Tynde: oversæt argumenter, kald services, pak med `ok`."""
 
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from mcp.server.mcpserver import MCPServer
-from pydantic import BaseModel, Field, FiniteFloat
+from pydantic import BaseModel, Field
 
-from pantry_mcp.domain import ok
-from pantry_mcp.services import baseline, imports
-from pantry_mcp.tools import Context, guarded
+from pantry_mcp.domain import Source, ok
+from pantry_mcp.services import baseline, imports, shopping
+from pantry_mcp.tools import Context, PositiveQuantity, Quantity, guarded
 
 
 class ImportLine(BaseModel):
     name: str = Field(description='Varens navn som i kilden, fx "Letmælk 1,5% øko.".')
-    quantity: FiniteFloat = Field(gt=0, description="Antal (typisk antal pakker).")
+    quantity: PositiveQuantity = Field(description="Antal (typisk antal pakker).")
     product_ref: str | None = Field(None, description="Kildens produkt-id. Bruges til at genkende varen næste gang.")
     ean: str | None = Field(None, description="Stregkode (EAN), hvis kendt.")
     unit: str | None = Field(None, description='Enhed. Standard: varens kendte enhed, ellers "pakke".')
@@ -66,7 +66,7 @@ def register(server: MCPServer, ctx: Context) -> None:
         baseline_id: int | None = None,
         name: str | None = None,
         category: str | None = None,
-        min_quantity: FiniteFloat | None = None,
+        min_quantity: Quantity | None = None,
         unit: str | None = None,
         preferred_store: str | None = None,
         search_term: str | None = None,
@@ -92,9 +92,22 @@ def register(server: MCPServer, ctx: Context) -> None:
     def get_shopping_suggestions() -> dict[str, Any]:
         """Hvad mangler for at nå baselinen? Brug den til "hvad skal vi købe?" og før en indkøbsliste.
 
-        Regnes ud fra det tilgængelige lager (minus det, der er reserveret til planlagte retter).
+        Indeholder afkrydsninger og frie linjer i `free_lines`. Forslag regnes ud fra det
+        tilgængelige lager (minus det, der er reserveret til planlagte retter).
         Hvert forslag har `missing` i baselinens enhed, `search_term` og `preferred_store`, som kan
         bruges til at søge varen frem i en butik, hvis en sådan kilde er tilgængelig.
         `uncertain=true` betyder, at der ligger noget i en anden enhed, som ikke er regnet med:
         spørg brugeren, før varen købes."""
-        return ok(suggestions=baseline.get_shopping_suggestions(conn))
+        return ok(**shopping.get_list(conn))
+
+    @server.tool()
+    @guarded
+    def add_to_shopping_list(
+        lines: Annotated[list[Annotated[str, Field(min_length=1, max_length=shopping.TEXT_MAX)]],
+                         Field(min_length=1, max_length=50)],
+        dry_run: bool = False,
+    ) -> dict[str, Any]:
+        """Skriv frie linjer på husstandens indkøbsliste, fx "bagepapir" eller "2 mælk".
+        Samme tekst tilføjes kun én gang, mens linjen står åben. Ved dry_run gemmes intet.
+        """
+        return ok(**shopping.add_lines(conn, lines, source=Source.MCP, dry_run=dry_run))

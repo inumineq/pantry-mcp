@@ -15,6 +15,7 @@ from typing import Any
 
 from pantry_mcp import clock
 from pantry_mcp.domain import (
+    ACTOR,
     COARSE_AMOUNTS,
     CONFIRM_WINDOW_DAYS,
     Ambiguous,
@@ -191,9 +192,10 @@ def add_stock(
     dry_run: bool = False,
 ) -> dict[str, Any]:
     """Læg varer på lager. Hver vare: `{name, quantity, location, unit?, best_before?, product_ref?,
-    source_ref?, ean?, category?, label?, note?}`.
+    source_ref?, ean?, category?, label?, note?, product_id?}`.
 
-    Ukendte produkter oprettes. Uden `best_before` bruges produktets standardholdbarhed som estimat;
+    Ukendte produkter oprettes. Med `product_id` bruges det produkt uden navneopslag, fordi to
+    produkter godt kan hedde det samme. Uden `best_before` bruges produktets standardholdbarhed som estimat;
     findes den ikke, forbliver feltet tomt. `label=True` giver en kode som `F-001`. `ref_source`
     (fx "handle:nemlig") er præfikset for butiksreferencer; uden den bruges `source`.
     """
@@ -387,7 +389,7 @@ def _log(
     conn.execute(
         """INSERT INTO stock_events (stock_item_id, type, delta, source, actor, reason, meta_json, created_at)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
-        (stock_item_id, str(event_type), _q(delta), str(source), actor, reason,
+        (stock_item_id, str(event_type), _q(delta), str(source), actor if actor is not None else ACTOR.get(), reason,
          json.dumps(meta, ensure_ascii=False) if meta else None, _now()),
     )
 
@@ -536,10 +538,14 @@ def _add_one(conn: sqlite3.Connection, item: dict[str, Any], *, source: str, act
         raise PantryError(f"Angiv en zone for '{name}'.")
     loc = resolve_location(conn, item["location"])
 
-    product_id = resolve_product(
-        conn, name=name, product_ref=item.get("product_ref"), source=ref_source, ean=item.get("ean"), create=True,
-        defaults={"category": item.get("category"), "default_unit": item.get("unit")},
-    )
+    product_id = item.get("product_id")
+    if product_id is None:
+        product_id = resolve_product(
+            conn, name=name, product_ref=item.get("product_ref"), source=ref_source, ean=item.get("ean"), create=True,
+            defaults={"category": item.get("category"), "default_unit": item.get("unit")},
+        )
+    elif not conn.execute("SELECT 1 FROM products WHERE id = ?", (product_id,)).fetchone():
+        raise PantryError(f"Der findes intet produkt med id {product_id}.")
     if item.get("category"):
         conn.execute("UPDATE products SET category = ? WHERE id = ? AND category IS NULL",
                      (item["category"], product_id))

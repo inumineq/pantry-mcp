@@ -1,0 +1,13 @@
+{% set hints = {
+  "freezer": "Det, der ligger i fryseren.",
+  "staples": "Fryseren og de varer, der altid skal være hjemme. Et godt sted at starte.",
+  "everything": "Også husholdning som toiletpapir og opvasketabs.",
+} %}
+<fieldset class="segments cards" aria-label="Hvad vil I holde styr på?">
+  {% for value, label in focus_labels.items() %}
+  <label>
+    <input type="radio" name="focus" value="{{ value }}" {% if value == focus %}checked{% endif %}>
+    <span><strong>{{ label }}</strong><small>{{ hints[value] }}</small></span>
+  </label>
+  {% endfor %}
+</fieldset>

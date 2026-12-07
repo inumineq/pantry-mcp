@@ -19,7 +19,9 @@ stedet for at lave den.
    og pakkes med `@guarded`. `server.py` ændres ikke.
 4. **Tid.** Brug altid `pantry_mcp.clock.now()` / `today()` / `iso()`. Aldrig `datetime.now()`.
 5. **Svarformat.** Brug `domain.ok(...)`. Tvetydigt navn: `raise Ambiguous(query, candidates)`.
-   Forventet fejl: `raise PantryError("besked på dansk")`.
+   Forventet fejl: `raise PantryError("besked på dansk")`. Mængder i tools har typen
+   `tools.Quantity` eller `tools.PositiveQuantity`, som tager decimalkomma ("2,5"). `@guarded`
+   validerer selv argumenterne, så et forkert argument giver `status: error` på dansk.
 6. **Skrivende tools** tager `dry_run: bool = False` og returnerer de berørte varer efter
    ændringen (ved `dry_run` som de ville se ud). Ved `dry_run` skrives intet: kør i en
    transaktion og `ROLLBACK`, eller beregn uden at skrive.
@@ -123,8 +125,8 @@ Ejer: `src/pantry_mcp/app.py`, `src/pantry_mcp/cli.py`, `Dockerfile`, `.dockerig
 
 - `app.py`: `create_app(settings) -> FastAPI` og `run(settings)`. Monterer MCP Streamable HTTP
   på `/mcp` (`server.streamable_http_app()`; husk at køre session manager i appens lifespan).
-  `/healthz` svarer `{"status":"ok","schema_version":N}`. `/api/v1/` er en tom router, som
-  senere WP udfylder.
+  `/healthz` svarer `{"status":"ok","schema_version":N}`. REST-API'et `/api/v1` ligger i `api.py`
+  som tynde wrappers over de samme services som tools.
 - Auth: `/mcp` og `/api/v1/*` kræver `Authorization: Bearer $PANTRY_TOKEN`, når et token er
   sat. Uden token kun tilladt, hvis `host` er `127.0.0.1`. Ellers nægter `run` at starte med en
   klar besked. `/healthz` er åben. OAuth 2.1 kommer i fase 3.
@@ -134,7 +136,10 @@ Ejer: `src/pantry_mcp/app.py`, `src/pantry_mcp/cli.py`, `Dockerfile`, `.dockerig
   `HEALTHCHECK` mod `/healthz`, `CMD ["pantry-mcp","serve"]`.
 - `deploy/compose.yaml` med Tailscale-sidecar som i scopet, `deploy/serve.json` (HTTPS 443 →
   127.0.0.1:8000), `deploy/.env.example` med pladsholdere. Ingen rigtige værdier.
-- `.github/workflows/ci.yml`: uv, ruff, pytest på push og PR. `docker build` som et separat job.
+- `.github/workflows/ci.yml`: uv, ruff, pytest på push og PR på Python 3.12 og 3.13. Docker-imaget
+  bygges til linux/amd64 og linux/arm64 (QEMU), startes og skal svare ok på `/healthz`. Actions og
+  base-images er pinnet til SHA og digest, og Dependabot opdaterer dem. I release venter PyPI på
+  Docker, fordi en version kun kan udgives én gang på PyPI.
 - Logs: struktureret JSON til stdout. Ingen varenavne på INFO.
 
 Accept: `docker build` lykkes. Containeren svarer på `/healthz`. En MCP-klient med token kan
@@ -155,7 +160,7 @@ MCP-klienten fra SDK'et.
 - `consume_stock` fejler ikke ved for lidt på lager. Svaret indeholder `consumed` og `shortfall`.
 - `stock_view(...)["available"]` = quantity − reserved (planlagte retter).
 - `matching.search_products(conn, query)` og `matching.match_tiers` til opslag uden oprettelse.
-- HTTP: `app.py` har en tom `/api/v1`-router og dependencyen `db_conn`, som holder databaselåsen.
+- HTTP: `app.py` har dependencyen `db_conn`, som holder databaselåsen. `/api/v1` ligger i `api.py`.
 
 ### WP3 · Import, baseline og indkøb
 
@@ -183,7 +188,9 @@ Ejer: `services/recipes.py`, `services/meals.py`, `tools/meals.py`, `tests/test_
 
 - `check_recipe(ingredients)`: ingrediens `{name, quantity?, unit?}`. Svar i tre lister: `have`,
   `partial` (med hvor meget der mangler) og `missing`. Enhedskonvertering kun inden for samme
-  dimension (g/kg, ml/l/dl). Ellers sammenlignes antal, og usikkerheden markeres.
+  dimension (g/kg, ml/l/dl). Ellers sammenlignes antal, og usikkerheden markeres. Er den ene enhed
+  vægt eller rumfang (400 g mod pakker), reserveres og trækkes højst én af lagerets enheder, og
+  ingrediensen regnes som dækket.
 - `consume_recipe(ingredients, dry_run=True)`: trækker fra via `consume_stock`. Basisvarer
   (salt, peber, olie, vand) springes over.
 - `register_meal_plan(title, meals[{date, name, recipe_ref?, ingredients[]}])`: gemmer og
@@ -224,10 +231,68 @@ Kildeværdien i `stock_events.source` og `meal_plans.source` er `'app'` (`Source
 rettet direkte i `001_init.sql` som en engangsundtagelse fra reglen om migrationer, fordi ingen
 version var udgivet. Fra første udgivelse gælder reglen igen uden undtagelser.
 
-Appens adgang følger API'et: bearer (statisk eller OAuth), ellers en cookie fra `/app/login`
-(login-link med token eller OAuth-adgangskoden). Cookien er en HMAC med nøglen i tabellen
-`app_secret` (migration 003). `pantry-mcp revoke-all` sletter OAuth-tokens og -koder og skifter
-nøglen.
+Appens adgang følger API'et: bearer (statisk eller OAuth), ellers en cookie fra `/app/login`.
+Cookien fra login-linket er en HMAC med nøglen i tabellen `app_secret` (migration 003). Fra 0.2
+er login bygget om, se næste afsnit.
+
+## 0.2 · Adgang uden .env og enheder (migration 004)
+
+- **Hemmeligheder.** `auth.resolve` udfylder token og adgangskode fra `access_secrets`, hvor
+  miljøet ikke har dem. Første start uden `PANTRY_TOKEN` og `PANTRY_OAUTH_PASSWORD` laver begge.
+  Miljøet vinder altid, og en installation med værdier i miljøet gemmer intet. Tilstanden uden
+  token, hvor serveren kun svarede på localhost, findes ikke længere: uden token kræves OAuth.
+  `create_app` kører `resolve` og `check_settings` i én transaktion, så en afvist konfiguration
+  ikke gemmer noget.
+- **Opsætning.** `auth.Setup` holder engangskoden i hukommelsen og logges ved start.
+  `/app/opsaetning` er åben, så længe den gemte adgangskode ikke er valgt (`setup_done_at IS
+  NULL`), adgangskoden ikke kommer fra miljøet, og `PANTRY_APP_AUTH=token`. Derefter 404.
+- **`auth.Gate`.** En hemmelighed med spærring pr. afsender. Adgangskoden har én Gate, som
+  `/app/login` og OAuth's `/login` deler (`app.state.password`). Opsætningskoden har sin egen.
+- **Enheder** (`devices.py`, `access_devices`). Én pr. browser, der logger ind. Cookien
+  `pantry_app` er tilfældig, og kun dens SHA-256 gemmes. `webapp.require_access` sætter
+  `domain.ACTOR` til enhedens navn, og `stock._log` bruger det, når kaldet ikke selv giver
+  `actor`. Nye skrivninger gennem `_log` får dermed navnet uden ændringer.
+- **Invitationer** (`access_invites`). Til én enhed, én gang, 15 minutter. GET på
+  `/app/invitation/{kode}` viser kun siden; POST indløser. QR-koden er SVG fra `segno`.
+- **Overgang.** Cookies fra login-linket `/app/login?token=…` virker stadig, og linket giver
+  stadig en cookie, men står ikke længere i docs. Fjern det i en senere version.
+- `revoke_all` sletter også enheder og invitationer. `access_*` udelades af `/api/v1/export`.
+- Nye stier i appen bruger `url_for(...).path` i skabeloner og `request.url_for(...)` i Python,
+  så de kan få et præfiks (Home Assistant ingress).
+- **Regler fra sikkerhedsgennemgangen.** Token og adgangskode fra miljøet under 16 tegn afvises,
+  når andre end maskinen kan nå serveren (M2). `PANTRY_APP_AUTH=none` svarer kun på localhost,
+  værten fra `PANTRY_PUBLIC_URL` og `PANTRY_ALLOWED_HOSTS` (L1). Samtykkesiden fremhæver
+  modtagerens vært og advarer, hvis den ikke er claude.ai eller claude.com, og `/register` har en
+  grænse pr. afsender (L10). CSRF-tjekket udfylder standardporten (L14).
+
+## 0.2 · Kom i gang (A11, A12, A13)
+
+Ejer: `services/starter.py`, `data/starter_pack.json`, `migrations/006_focus.sql`, templates
+`_focus.html`, `focus.html` og `starter.html`, blokken "Kom i gang" i `webapp.py`,
+`tests/test_starter.py`, `plugin/skills/pantry-from-orders/` og `.claude-plugin/marketplace.json`.
+
+- **Fokus (A11).** Tabellen `household_focus` (én række) gemmer, hvad husstanden holder styr på:
+  `freezer`, `staples` eller `everything`. Uden række er intet valgt, og appen viser alle zoner som
+  før. `starter.FOCUS_ZONES` er den eneste tabel, der afgør både startpakkens sektioner og de
+  zoner, oversigten viser først. Introduktionens sidste trin stiller spørgsmålet, og knappen sender
+  valget til `POST /app/fokus`. Valget kan ændres på `/app/fokus`.
+- **Startpakke (A12).** Varerne ligger i `data/starter_pack.json`: en grundliste for fryser,
+  køleskab og skab, husholdningsvarer til `everything` og små tillæg (`variant`) for børnefamilie
+  og vegetar. Mængden tæller pakker som HandleMCP-importen. Intet navn må have alle sine ord som
+  hele ord i et andet navn, ellers slår matchingen dem sammen. `tests/test_starter.py` tjekker det.
+  API: `get_focus`, `set_focus`, `focus_zones(None)` giver alle zonetyper, `offer(conn)` giver
+  sektioner og tilvalg med `on_stock` pr. vare, og `apply(conn, names, *, source, actor=None,
+  dry_run=False)` giver status pr. vare og `counts` (`added`, `on_stock`, `ambiguous`,
+  `baseline_added`). `apply` er idempotent: hvert navn går gennem `resolve_product(create=True)`,
+  et eksisterende produkt beholder sin `default_unit`, og en aktiv lagervare eller en baseline
+  røres ikke. Ruter: `GET/POST /app/startpakke`. Oversigten har en række under Gøremål, og et tomt
+  lager viser et kort med vej dertil. De nye links er relative (`href="startpakke"`), så de virker
+  under et stipræfiks.
+- **Plugin (A13, L11).** Repoets rod er marketplacen `pantry-mcp` (`.claude-plugin/marketplace.json`)
+  med pluginet `pantry` fra `./plugin`. Skillen `pantry-from-orders` fylder lageret fra de seneste
+  HandleMCP-ordrer med `import_items` og `dry_run` og importerer kun det, brugeren bekræfter.
+  `tests/test_resources.py` tjekker alle skills' backtick-navne mod Pantrys tools og
+  marketplace-postens navn og sti.
 
 ## (Historisk overskrift) Planlægges, når fase 2 er merget.
 
@@ -240,3 +305,29 @@ Visuelt udtryk: Pantry er stedet, hvor vi opbevarer mad og varer, en livsnerve i
 Jordnært, afdæmpede farver og eget udtryk. Ingen generisk AI-æstetik. Udtrykket findes
 gennem en brainstorm- og prototypeproces med flere retninger side om side, før noget bygges.
 Starter først, når produktet virker (efter fase 2–3).
+
+## Den fælles indkøbsliste
+
+Migration 005 gemmer frie linjer, krydser og behandlede ændringsnøgler. Forslag beregnes stadig
+fra baseline. En klient sender en unik nøgle pr. ændring og den viste lagerhændelse ved kryds på
+et baselineforslag. En senere genopfyldning ophæver krydset. `get_shopping_suggestions` beholder
+`suggestions` og tilføjer `free_lines` og afkrydsninger. `add_to_shopping_list` tilføjer fritekst
+og understøtter `dry_run`. Lagerets interne `add_stock` kan vælge et eksisterende produkt med
+`product_id`, når navnet ikke er entydigt.
+
+`/app/indkoeb` viser listen. `/liste`, `/aendringer` og `/paa-lager` under den sti bruges af
+appen med almindelig Pantry-adgang og CSRF-tjek på skrivninger. Service workeren gemmer kun
+offentlige skabeloner og statiske filer. Den senest viste liste og offlinekøen ligger i
+browserens lokale lager. Der synkroniseres ved synlig side, ved genforbindelse og hvert 20.
+sekund på indkøbssiden.
+
+## Home Assistant
+
+Ingress-tilstanden accepterer brugerfladen fra Supervisor og lader Home Assistant håndtere
+login. Den bruger proxyens præfiks til links, formularer, statiske filer og redirects. REST, MCP,
+Pantrys egne enhedsindstillinger og den selvstændige webapps offlinecache er uden for ingress.
+
+Home Assistant-appen ligger i det separate repository `inumineq/pantry-mcp-homeassistant`.
+Efter en stabil udgivelse kan release-workflowet opdatere appens version og basisimage via
+`PANTRY_HA_RELEASE_TOKEN`, en GitHub-token med Actions-skriveadgang til det repository.
+Workflowet `Opdatér Pantry-version` kan også startes manuelt dér efter en udgivelse.

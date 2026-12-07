@@ -1,7 +1,7 @@
 # Pantry bag Tailscale: kun enheder på dit tailnet kan nå serveren, via HTTPS på
 # https://<TS_HOSTNAME>.<dit-tailnet>.ts.net/mcp. Ingen porte åbnes på værten.
 #
-#   cp deploy/.env.example deploy/.env   # sæt PANTRY_TOKEN, TS_AUTHKEY og evt. TS_HOSTNAME
+#   cp deploy/.env.example deploy/.env   # sæt TS_AUTHKEY og evt. TS_HOSTNAME
 #   Trin for trin: docs/tailscale.md
 #   docker compose -f deploy/compose.tailscale.yaml up -d
 
@@ -32,15 +32,18 @@ services:
     depends_on:
       - tailscale
     environment:
-      PANTRY_TOKEN: ${PANTRY_TOKEN:?Sæt PANTRY_TOKEN i deploy/.env}
+      # Tom: Pantry laver selv et token ved første start (pantry-mcp token viser det).
+      PANTRY_TOKEN: ${PANTRY_TOKEN:-}
       PANTRY_HOST: 127.0.0.1
       PANTRY_PORT: "8000"
       OFF_LOOKUP: ${OFF_LOOKUP:-true}
-      # OAuth til claude.ai og Claude Desktop. Slås til, når begge er sat. Se docs/claude-ai.md.
+      # OAuth til claude.ai og Claude Desktop. Slås til med PANTRY_PUBLIC_URL. Se docs/claude-ai.md.
       PANTRY_PUBLIC_URL: ${PANTRY_PUBLIC_URL:-}
       PANTRY_OAUTH_PASSWORD: ${PANTRY_OAUTH_PASSWORD:-}
       # Pantry-appens adgang: token (standard) eller none. Se docs/app.md.
       PANTRY_APP_AUTH: ${PANTRY_APP_AUTH:-token}
+      # Med none: tailnet-adressen, fx pantry.<dit-tailnet>.ts.net, ellers afviser appen den.
+      PANTRY_ALLOWED_HOSTS: ${PANTRY_ALLOWED_HOSTS:-}
       # Tidszone til datoer og holdbarhed. Tom = Europe/Copenhagen.
       PANTRY_TZ: ${PANTRY_TZ:-}
     volumes:

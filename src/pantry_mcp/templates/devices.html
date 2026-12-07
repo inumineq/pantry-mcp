@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Enheder{% endblock %}
+{% block header %}<a class="square" href="{{ url_for('overview').path }}" aria-label="Til lageret">{{ icon("back") }}</a><h1>Enheder</h1>{% endblock %}
+{% block main %}
+<section class="block" aria-labelledby="add-title">
+  <h2 id="add-title">Tilføj en telefon</h2>
+  <form class="form" method="post" action="{{ url_for('devices_invite').path }}" hx-boost="false">
+    <label>Hvad hedder telefonen?
+      <input name="name" maxlength="40" autocomplete="off" placeholder="fx Annes iPhone" required>
+    </label>
+    <button class="button primary wide" type="submit">Lav QR-kode</button>
+  </form>
+  <p class="hint">Invitationen gælder for én telefon i et kvarter.</p>
+</section>
+
+<section class="block" aria-labelledby="list-title">
+  <h2 id="list-title">Logget ind</h2>
+  {% if devices %}
+  <ul class="rows">
+    {% for d in devices %}
+    <li><div class="row">
+      <span class="grow"><strong>{{ d.name }}{% if d.id == current %} <small class="count">denne</small>{% endif %}</strong>
+        <small>Brugt {{ d.last_seen_at|short_date }} · logget ind {{ d.created_at|short_date }}</small></span>
+      <form method="post" action="{{ url_for('devices_revoke', device_id=d.id).path }}" hx-boost="false">
+        <button class="small danger" type="submit">Log ud</button>
+      </form>
+    </div></li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="quiet">Ingen enheder endnu.</p>
+  {% endif %}
+  <p class="hint">Telefoner, der loggede ind med et login-link før version 0.2, står ikke her. De logges ud med <code class="mono">pantry-mcp revoke-all</code>, som logger alle ud.</p>
+</section>
+{% endblock %}

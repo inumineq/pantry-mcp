@@ -10,17 +10,38 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.12", "3.13"]
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
         with:
           enable-cache: true
+          python-version: ${{ matrix.python }}
       - run: uv sync --locked
       - run: uv run ruff check .
       - run: uv run pytest -q
 
   docker:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [linux/amd64, linux/arm64]
     steps:
-      - uses: actions/checkout@v4
-      - run: docker build -t pantry-mcp:ci .
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3.7.0
+      - run: docker build --platform ${{ matrix.platform }} -t pantry-mcp:ci .
+      - name: Røgtest af /healthz
+        run: |
+          cid=$(docker run -d --platform ${{ matrix.platform }} \
+            -e PANTRY_TOKEN="$(openssl rand -hex 32)" -p 127.0.0.1::8000 pantry-mcp:ci)
+          trap '[ $? = 0 ] || docker logs "$cid"' EXIT
+          url="http://$(docker port "$cid" 8000)/healthz"
+          for _ in $(seq 120); do
+            body=$(curl -fs "$url") && break
+            sleep 1
+          done
+          jq -e 'select(.status == "ok")' <<<"$body"

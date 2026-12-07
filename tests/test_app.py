@@ -1,6 +1,7 @@
 import dataclasses
 import json
 import logging
+import os
 import threading
 import time
 from contextlib import asynccontextmanager
@@ -15,8 +16,11 @@ from mcp.shared.exceptions import MCPError
 from pantry_mcp import app as app_module
 from pantry_mcp.app import JsonFormatter, UnsafeConfig, check_settings, create_app
 from pantry_mcp.cli import build_parser
+from pantry_mcp.config import PasswordHash
 
 BASE = "http://127.0.0.1:8000"
+PUBLIC = "https://pantry.example.ts.net"
+STRONG = "et-langt-og-tilfaeldigt-token"
 
 
 @asynccontextmanager
@@ -114,21 +118,11 @@ async def test_tool_calls_are_serialized_on_the_shared_connection(settings):
     assert not any(r.is_error for r in results)
 
 
-async def test_without_token_only_localhost_host_headers_are_accepted(settings):
-    local = dataclasses.replace(settings, token=None, host="127.0.0.1")
-    async with running(local) as (application, http):
-        assert (await http.get("/api/v1/x")).status_code == 404
-        assert (await http.get("/api/v1/x", headers={"Host": "localhost:8000"})).status_code == 404
-        assert (await http.get("/api/v1/x", headers={"Host": "evil.example"})).status_code == 403
-        assert (await http.get("/api/v1/x", headers={"Origin": "http://evil.example"})).status_code == 403
-        assert (await http.get("/healthz", headers={"Host": "evil.example"})).status_code == 200
-        async with mcp_client(application, None) as client:
-            await client.list_tools()
-
-
-@pytest.mark.parametrize("host", ["0.0.0.0", "::", "192.168.1.10", "localhost"])
-def test_refuses_to_start_without_token_unless_bound_to_loopback(settings, host):
-    unsafe = dataclasses.replace(settings, token=None, host=host)
+@pytest.mark.parametrize("host", ["127.0.0.1", "0.0.0.0", "::", "192.168.1.10", "localhost"])
+def test_a_password_alone_needs_a_token_or_a_public_url(settings, host, monkeypatch):
+    """Med en adgangskode i miljøet laver serveren ikke selv et token, og uden OAuth kan intet logge ind på /mcp."""
+    unsafe = dataclasses.replace(settings, token=None, host=host, oauth_password=PasswordHash.from_plain(STRONG))
+    monkeypatch.setattr(app_module.uvicorn, "run", lambda *a, **k: pytest.fail("serveren startede"))
     with pytest.raises(UnsafeConfig, match="PANTRY_TOKEN"):
         check_settings(unsafe)
     with pytest.raises(UnsafeConfig):
@@ -137,9 +131,46 @@ def test_refuses_to_start_without_token_unless_bound_to_loopback(settings, host)
         app_module.run(unsafe)
 
 
-def test_token_or_loopback_is_accepted(settings):
-    check_settings(dataclasses.replace(settings, token=None, host="127.0.0.1"))
-    check_settings(dataclasses.replace(settings, token="x", host="0.0.0.0"))
+def test_a_strong_token_is_accepted_on_every_interface(settings):
+    check_settings(dataclasses.replace(settings, token=STRONG, host="0.0.0.0"))
+
+
+@pytest.mark.parametrize("overrides", [
+    {"token": "change-me", "host": "0.0.0.0"},
+    {"token": "a", "host": "0.0.0.0"},
+    {"token": "a" * 15, "host": "192.168.1.10"},
+    {"token": "change-me", "oauth_password": PasswordHash.from_plain(STRONG), "public_url": PUBLIC},
+])
+def test_a_weak_token_is_refused_when_others_can_reach_the_server(settings, overrides):
+    with pytest.raises(UnsafeConfig, match="PANTRY_TOKEN"):
+        check_settings(dataclasses.replace(settings, **overrides))
+
+
+@pytest.mark.parametrize("password", ["change-me", "x", "a" * 15])
+def test_a_weak_password_is_refused_when_the_server_is_public(settings, password):
+    public = dataclasses.replace(settings, token=STRONG, oauth_password=PasswordHash.from_plain(password),
+                                 public_url=PUBLIC)
+    with pytest.raises(UnsafeConfig, match="PANTRY_OAUTH_PASSWORD"):
+        check_settings(public)
+
+
+@pytest.mark.parametrize("overrides", [
+    {"token": "a", "host": "127.0.0.1"},
+    {"token": "a" * 16, "host": "0.0.0.0"},
+    {"token": "change-me", "oauth_password": PasswordHash.from_plain("change-me"), "public_url": BASE},
+])
+def test_short_secrets_are_fine_when_only_this_machine_can_reach_the_server(settings, overrides):
+    check_settings(dataclasses.replace(settings, **overrides))
+
+
+def test_serve_refuses_the_placeholder_from_the_old_env_example(monkeypatch):
+    from pantry_mcp.config import Settings
+
+    monkeypatch.setenv("PANTRY_TOKEN", "change-me")
+    monkeypatch.setenv("PANTRY_HOST", "0.0.0.0")
+    monkeypatch.setattr(app_module.uvicorn, "run", lambda *a, **k: pytest.fail("serveren startede"))
+    with pytest.raises(SystemExit, match="PANTRY_TOKEN"):
+        app_module.run(Settings.from_env())
 
 
 async def test_request_log_is_json_without_query_or_secrets(settings, caplog):
@@ -161,3 +192,47 @@ def test_cli_parses_stdio_by_default_and_serve_with_overrides():
     assert parser.parse_args([]).command is None
     args = parser.parse_args(["serve", "--host", "127.0.0.1", "--port", "9000"])
     assert (args.command, args.host, args.port) == ("serve", "127.0.0.1", 9000)
+
+
+HUGE = 99999999999999999999
+AUTH = {"Authorization": "Bearer test-token"}
+
+
+@pytest.mark.parametrize("method, path, body", [
+    ("GET", f"/api/v1/stock/{HUGE}", None),
+    ("GET", "/api/v1/stock/expiring?days=-99999999999", None),
+    ("POST", "/api/v1/stock/adjust", {"ref": HUGE, "quantity": 1}),
+    ("GET", f"/api/v1/events?stock_item_id={HUGE}", None),
+    ("GET", f"/app/vare/{HUGE}", None),
+])
+async def test_huge_integers_are_a_client_error_not_a_crash(settings, method, path, body):
+    async with running(settings) as (_, http):
+        r = await http.request(method, path, json=body, headers=AUTH)
+    assert r.status_code == 400
+    assert "for stort" in r.text
+
+
+@pytest.mark.parametrize("path", ["/api/v1/stock/abc", "/api/v1/findes-ikke", "/app/findes-ikke",
+                                  "/static/app.css", "/healthz"])
+async def test_every_response_has_the_security_headers(settings, path):
+    async with running(settings) as (_, http):
+        r = await http.get(path, headers=AUTH)
+    assert r.headers["x-content-type-options"] == "nosniff"
+    assert "frame-ancestors 'none'" in r.headers["content-security-policy"]
+
+
+async def test_static_files_can_be_cached(settings):
+    async with running(settings) as (_, http):
+        r = await http.get("/static/app.css")
+    assert r.status_code == 200 and "no-store" not in r.headers.get("cache-control", "")
+
+
+@pytest.mark.skipif(os.getuid() == 0, reason="root kan skrive alle steder")
+def test_an_unwritable_data_dir_stops_with_a_chown_hint(settings, tmp_path, monkeypatch):
+    data = tmp_path / "data"
+    data.mkdir(mode=0o555)
+    monkeypatch.setattr(app_module.uvicorn, "run", lambda *a, **k: pytest.fail("serveren startede"))
+    with pytest.raises(SystemExit) as stopped:
+        app_module.run(dataclasses.replace(settings, db_path=data / "pantry.db"))
+    message = str(stopped.value.code)
+    assert str(data) in message and f"chown -R {os.getuid()} " in message

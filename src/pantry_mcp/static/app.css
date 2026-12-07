@@ -191,7 +191,7 @@ button:disabled { opacity: .45; cursor: default; }
 label { display: grid; gap: 6px; font-size: 14px; font-weight: 600; }
 input, select, textarea { font: 400 16px/1.3 var(--sans); min-height: 48px; width: 100%; padding: 0 12px; border: 1px solid var(--ink);
                           border-radius: 0; background: var(--inside); color: var(--ink); appearance: none; -webkit-appearance: none; margin: 0; }
-input.mono, textarea.mono { font-family: var(--mono); font-weight: 500; font-size: 15px; }
+input.mono, textarea.mono { font-family: var(--mono); font-weight: 500; font-size: 16px; }
 textarea { padding: 12px; min-height: 96px; resize: vertical; }
 input::placeholder { color: var(--muted); opacity: 1; }
 input:focus-visible, textarea:focus-visible { outline: 2px solid var(--ink); outline-offset: -1px; box-shadow: 0 0 0 4px var(--butter); }
@@ -267,16 +267,22 @@ details > :not(summary) { margin-bottom: 14px; }
 .count-name { font-size: 26px; line-height: 1.15; letter-spacing: -0.03em; font-weight: 600; }
 .count-card label { text-align: left; }
 .checklist .row { cursor: pointer; }
-.checklist input { position: absolute; opacity: 0; width: 1px; min-height: 0; height: 1px; }
+.checklist input[type="checkbox"] { position: absolute; opacity: 0; width: 1px; min-height: 0; height: 1px; }
 .box { width: 26px; height: 26px; border: 1px solid var(--ink); background: var(--inside); display: grid; place-items: center; flex: none;
        color: var(--on-accent); transition: background-color .15s var(--out); }
 .box .ico { stroke-dasharray: 24; stroke-dashoffset: 24; transition: stroke-dashoffset .25s var(--out); stroke-width: 2; }
-.checklist input:checked + .box { background: var(--pea); }
-.checklist input:checked + .box .ico { stroke-dashoffset: 0; }
-.checklist input:focus-visible + .box { outline: 2px solid var(--ink); outline-offset: 2px; }
+.checklist input[type="checkbox"]:checked + .box { background: var(--pea); }
+.checklist input[type="checkbox"]:checked + .box .ico { stroke-dashoffset: 0; }
+.checklist input[type="checkbox"]:focus-visible + .box { outline: 2px solid var(--ink); outline-offset: 2px; }
 .checklist strong { background: linear-gradient(currentColor, currentColor) no-repeat 0 55% / 0 1px; transition: background-size .3s var(--out), color .2s; align-self: flex-start; }
-.checklist input:checked ~ .grow strong { background-size: 100% 1px; color: var(--muted); }
-.checklist input:checked ~ .mono { color: var(--muted); }
+.checklist input[type="checkbox"]:checked ~ .grow strong { background-size: 100% 1px; color: var(--muted); }
+.checklist input[type="checkbox"]:checked ~ .mono { color: var(--muted); }
+[data-shopping] .add-line { display: flex; gap: 8px; align-items: center; margin-block: 12px; }
+[data-shopping] .add-line input { flex: 1; min-width: 0; }
+[data-shopping] li.line { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+[data-shopping] li.line > .row { grid-column: 1; }
+[data-shopping] [data-choice] { grid-column: 1 / -1; padding: 0 12px; }
+
 
 /* bundmenu */
 .tabs { position: fixed; z-index: 30; bottom: 0; left: 50%; translate: -50% 0; width: 100%; max-width: 560px; display: grid;
@@ -302,6 +308,7 @@ dialog.sheet:not([open]) { transform: translateY(100%); }
 dialog.sheet::backdrop { background: var(--scrim); transition: opacity .3s, overlay .3s allow-discrete, display .3s allow-discrete; opacity: 1; }
 dialog.sheet:not([open])::backdrop { opacity: 0; }
 @starting-style { dialog.sheet[open]::backdrop { opacity: 0; } }
+html:has(dialog.sheet[open]) { overflow: hidden; }
 @media (min-width: 561px) { dialog.sheet { border-inline: 1px solid var(--ink); } }
 .sheet-grab { display: grid; place-items: center; height: 24px; touch-action: none; cursor: grab; }
 .sheet-grab span { width: 40px; height: 4px; background: var(--soft); }
@@ -318,6 +325,7 @@ dialog.sheet:not([open])::backdrop { opacity: 0; }
 .choice-group h3 { font-size: 14px; font-weight: 600; margin-bottom: 8px; }
 .choice-group .choices button { flex: 1 1 auto; padding: 0 12px; font-weight: 500; white-space: nowrap; }
 main .item-sheet { padding-top: 4px; }
+main .sheet-close { display: none; }
 
 /* scanner */
 /* WebKit (alle browsere på iPhone) tegner ikke kameraets <video> inde i et ark med transform:
@@ -328,6 +336,8 @@ main .item-sheet { padding-top: 4px; }
 dialog.sheet.scanner { transition: opacity .2s, overlay .2s allow-discrete, display .2s allow-discrete; }
 dialog.sheet.scanner:not([open]) { transform: none; opacity: 0; }
 @starting-style { dialog.sheet.scanner[open] { transform: none; opacity: 0; } }
+/* Scanneren har intet trækhåndtag: et træk flytter arket med transform og gør videoen sort. */
+dialog.sheet.scanner { padding-top: 16px; }
 .viewfinder { position: relative; aspect-ratio: 4 / 3; background: var(--void); border: 1px solid var(--ink); overflow: hidden; }
 .viewfinder video { width: 100%; height: 100%; object-fit: cover; display: block; transform: translateZ(0); }
 .reticle { position: absolute; inset: 22% 9%; transition: inset .28s var(--out); }
@@ -367,7 +377,7 @@ dialog.sheet.scanner:not([open]) { transform: none; opacity: 0; }
 .toast span { flex: 1; min-width: 0; padding: 8px 0; }
 .toast button { background: none; color: var(--butter); border: 0; border-left: 1px solid color-mix(in oklab, var(--paper) 30%, transparent);
                 min-height: 52px; padding: 0 18px; font-weight: 600; }
-@media (prefers-color-scheme: dark) { .toast button { color: #8A6A10; } }
+@media (prefers-color-scheme: dark) { .toast button { color: #765A0C; } }
 .toast::after { content: ""; position: absolute; left: 0; bottom: 0; height: 3px; width: 100%; background: var(--butter);
                 transform-origin: left; animation: toast-life var(--life, 5s) linear forwards; }
 .toast.plain::after { content: none; }
@@ -404,6 +414,17 @@ dialog.sheet.scanner:not([open]) { transform: none; opacity: 0; }
 .dots i { width: 9px; height: 9px; border: 1px solid var(--ink); transition: background-color .2s, width .25s var(--out); }
 .dots i.on { background: var(--ink); width: 22px; }
 
+/* kom i gang: fokus og startpakke */
+.segments.cards { grid-template-columns: 1fr; }
+.segments.cards span { flex-direction: column; align-items: flex-start; gap: 2px; padding: 10px 14px; text-align: left; }
+.segments.cards small { font-size: 14px; font-weight: 400; color: var(--muted); }
+.segments.cards input:checked + span small { color: inherit; }
+.checklist.have input:checked ~ .grow strong { background-size: 0 1px; color: inherit; }
+.checklist.have input:checked ~ .mono { color: inherit; }
+details + details { border-top: 0; }
+.zone.quiet { background: none; border-color: var(--soft); }
+.zone.quiet .zone-art { opacity: .45; }
+
 /* login og beskeder */
 .solo { max-width: 380px; margin: 9dvh auto 0; display: grid; gap: 16px; }
 .solo h1 { font-size: 34px; line-height: 1; letter-spacing: -0.035em; font-weight: 600; }
@@ -428,3 +449,9 @@ dialog.sheet.scanner:not([open]) { transform: none; opacity: 0; }
   .toast::after { animation-duration: var(--life, 5s) !important; }
   ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
 }
+
+/* adgang: opsætning, enheder og invitationer */
+.access .steps { margin: 4px 0; }
+.access input[readonly] { font-size: 13px; margin-top: 6px; }
+.qr-frame { justify-self: center; width: min(100%, 280px); background: #fff; border: 1px solid var(--ink); }
+.qr-frame svg { display: block; width: 100%; height: auto; shape-rendering: crispEdges; }

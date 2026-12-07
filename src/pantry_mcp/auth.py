@@ -1,4 +1,9 @@
-"""Adgang: OAuth 2.1 med én bruger til `/mcp`, fælles bearer-tjek og nøglen bag appens login-cookie.
+"""Adgang: hemmelighederne, OAuth 2.1 med én bruger til `/mcp`, fælles bearer-tjek og appens login-cookie.
+
+Hemmelighederne er `PANTRY_TOKEN` (bearer til `/mcp` og `/api/v1`) og adgangskoden (appens login og
+OAuth-login, `PANTRY_OAUTH_PASSWORD`). Er ingen af dem sat i miljøet, laver serveren stærke værdier ved
+første start og gemmer dem i `access_secrets` (`resolve`). Adgangskoden er tilfældig, indtil nogen med
+engangskoden fra loggen har valgt en på opsætningssiden (`Setup`). Værdier i miljøet vinder altid.
 
 OAuth gør, at claude.ai og Claude Desktop kan forbinde som custom connector.
 
@@ -15,9 +20,9 @@ provider leverer lagringen i SQLite og login-trinnet:
 
 Udløb er Unix-sekunder fra `time.time()`, fordi SDK'et sammenligner med det. Ingen tokens logges.
 
-Fælles for API'et og appen: `bearer_ok` (statisk token eller OAuth-adgangstoken) og
-`PantryOAuthProvider.check_password` (adgangskoden med spærring efter for mange forkerte forsøg).
-Appens cookie er afledt af `app_session_key`, som `revoke_all` skifter.
+Fælles for API'et og appen: `bearer_ok` (statisk token eller OAuth-adgangstoken) og `Gate`
+(adgangskoden med spærring pr. afsender efter for mange forkerte forsøg). Appens enheder ligger i
+`pantry_mcp.services.devices`; ældre cookies er afledt af `app_session_key`. `revoke_all` logger alle ud.
 """
 
 import hashlib
@@ -28,9 +33,9 @@ import secrets
 import sqlite3
 import time
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import timedelta
-from typing import Any, Literal
+from typing import Any, Literal, Protocol
 
 import anyio
 from mcp.server.auth.provider import (
@@ -43,12 +48,18 @@ from mcp.server.auth.provider import (
     TokenError,
     construct_redirect_uri,
 )
-from mcp.server.auth.routes import build_resource_metadata_url, create_auth_routes, create_protected_resource_routes
+from mcp.server.auth.routes import (
+    REGISTRATION_PATH,
+    build_resource_metadata_url,
+    create_auth_routes,
+    create_protected_resource_routes,
+)
 from mcp.server.auth.settings import AuthSettings, ClientRegistrationOptions, RevocationOptions
 from mcp.shared.auth import OAuthClientInformationFull, OAuthToken
 from starlette.requests import Request
-from starlette.responses import HTMLResponse, RedirectResponse, Response
+from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from starlette.routing import Route
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 from pantry_mcp import clock
 from pantry_mcp.config import PasswordHash, Settings
@@ -60,10 +71,15 @@ CODE_TTL = 5 * 60
 ACCESS_TTL = 60 * 60
 REFRESH_TTL = 30 * 24 * 60 * 60
 LOGIN_TTL = 10 * 60
-MAX_PENDING = 50
+MAX_PENDING = 50  # ventende logins i alt; derefter afvises nye, i stedet for at skubbe andres ud
+MAX_PENDING_PER_CLIENT = 3  # en klients fjerde login skubber kun dens eget ældste ud
+SHARED_FACTOR = 3  # loopback uden X-Forwarded-For deler ét loft, der er så mange gange højere
 MAX_FAILURES = 10  # forkerte adgangskoder pr. afsender pr. FAILURE_WINDOW, før afsenderen spærres midlertidigt
-MAX_SHARED_FAILURES = 3 * MAX_FAILURES  # fælles loft for loopback uden X-Forwarded-For
+MAX_SHARED_FAILURES = SHARED_FACTOR * MAX_FAILURES
 FAILURE_WINDOW = 15 * 60
+MAX_REGISTRATIONS = 10  # klientregistreringer pr. afsender pr. REGISTRATION_WINDOW
+REGISTRATION_WINDOW = 60 * 60
+KNOWN_RECEIVERS = ("claude.ai", "claude.com")  # redirect-værter, samtykkesiden ikke advarer om
 UNUSED_CLIENT_TTL = 24 * 60 * 60  # registrerede klienter uden tokens ryddes efter et døgn
 LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "[::1]", "::1"})
 LOCKED_MESSAGE = "For mange forkerte forsøg. Vent et kvarter."
@@ -71,10 +87,77 @@ WRONG_MESSAGE = "Forkert adgangskode."
 
 
 PasswordCheck = Literal["ok", "wrong", "locked"]
+SETUP_ALPHABET = "ABCDEFGHJKMNPQRSTVWXYZ23456789"  # uden 0/O, 1/I/L og U, som er lette at forveksle
+SETUP_GROUPS = 3  # tre grupper af fire tegn: omkring 59 bit
 
 
 def _digest(value: str) -> str:
     return hashlib.sha256(value.encode()).hexdigest()
+
+
+class SenderLimit:
+    """Højst `limit` hændelser pr. afsender (se `login_sender`) inden for `window` sekunder.
+
+    Ukendt afsender (`None`, loopback uden proxy) deler ét loft, der er SHARED_FACTOR gange højere."""
+
+    def __init__(self, limit: int, window: float) -> None:
+        self.limit, self.window = limit, window
+        self._events: dict[str | None, deque[float]] = {}
+
+    def full(self, sender: str | None) -> bool:
+        cutoff = time.time() - self.window
+        for stale in [s for s, times in self._events.items() if times[-1] < cutoff]:
+            del self._events[stale]
+        times = self._events.get(sender)
+        return times is not None and len(times) == times.maxlen and times[0] >= cutoff
+
+    def add(self, sender: str | None) -> None:
+        maxlen = self.limit if sender is not None else SHARED_FACTOR * self.limit
+        self._events.setdefault(sender, deque(maxlen=maxlen)).append(time.time())
+
+
+class Secret(Protocol):
+    def verify(self, value: str) -> bool: ...
+
+
+class Gate:
+    """En hemmelighed bag en formular med spærring pr. afsender efter MAX_FAILURES forkerte forsøg.
+
+    Adgangskoden deles af appens login og OAuth-login, så de deler også spærringen. `secret` kan skiftes,
+    mens serveren kører (opsætningen sætter den rigtige adgangskode)."""
+
+    def __init__(self, secret: Secret) -> None:
+        self.secret = secret
+        self._failures = SenderLimit(MAX_FAILURES, FAILURE_WINDOW)
+
+    async def check(self, value: str, request: Request) -> PasswordCheck:
+        sender = login_sender(request)
+        if self._failures.full(sender):
+            return "locked"
+        if await anyio.to_thread.run_sync(self.secret.verify, value):
+            return "ok"
+        self._failures.add(sender)
+        return "wrong"
+
+
+class _RegistrationLimit:
+    """Foran `/register`: højst MAX_REGISTRATIONS pr. afsender i timen, så ingen kan fylde serveren med klienter."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+        self.limit = SenderLimit(MAX_REGISTRATIONS, REGISTRATION_WINDOW)
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["method"] == "POST":
+            sender = login_sender(Request(scope))
+            if self.limit.full(sender):
+                response = JSONResponse({"error": "too_many_requests",
+                                         "error_description": "For mange registreringer. Prøv igen om en time."},
+                                        status_code=429)
+                await response(scope, receive, send)
+                return
+            self.limit.add(sender)
+        await self.app(scope, receive, send)
 
 
 async def bearer_ok(header: str | None, token: str | None, oauth: "PantryOAuthProvider | None") -> bool:
@@ -99,7 +182,7 @@ class _Pending:
 class PantryOAuthProvider:
     """`OAuthAuthorizationServerProvider` for én bruger. Al databaseadgang sker under appens databaselås."""
 
-    def __init__(self, conn: sqlite3.Connection, lock: anyio.Lock, password: PasswordHash, public_url: str) -> None:
+    def __init__(self, conn: sqlite3.Connection, lock: anyio.Lock, password: Gate, public_url: str) -> None:
         self.conn = conn
         self.lock = lock
         self.password = password
@@ -118,7 +201,6 @@ class PantryOAuthProvider:
             f'Bearer resource_metadata="{build_resource_metadata_url(self.settings.resource_server_url)}"'
         )
         self._pending: dict[str, _Pending] = {}
-        self._failures: dict[str | None, deque[float]] = {}
         self._routes = self._build_routes()
         self.open_paths = frozenset(r.path for r in self._routes)
 
@@ -138,12 +220,15 @@ class PantryOAuthProvider:
 
     def _build_routes(self) -> list[Route]:
         s = self.settings
-        routes = create_auth_routes(
-            provider=self,
-            issuer_url=s.issuer_url,
-            client_registration_options=s.client_registration_options,
-            revocation_options=s.revocation_options,
-        )
+        routes = [
+            Route(r.path, _RegistrationLimit(r.endpoint), methods=r.methods) if r.path == REGISTRATION_PATH else r
+            for r in create_auth_routes(
+                provider=self,
+                issuer_url=s.issuer_url,
+                client_registration_options=s.client_registration_options,
+                revocation_options=s.revocation_options,
+            )
+        ]
         assert s.resource_server_url is not None
         routes += create_protected_resource_routes(
             resource_url=s.resource_server_url,
@@ -187,10 +272,13 @@ class PantryOAuthProvider:
         now = time.time()
         for key in [k for k, p in self._pending.items() if p.expires_at < now]:
             del self._pending[key]
-        while len(self._pending) >= MAX_PENDING:
-            del self._pending[next(iter(self._pending))]
-        request_id = secrets.token_urlsafe(32)
         assert client.client_id is not None
+        own = [k for k, p in self._pending.items() if p.client_id == client.client_id]
+        if len(own) >= MAX_PENDING_PER_CLIENT:
+            del self._pending[own[0]]
+        elif len(self._pending) >= MAX_PENDING:
+            raise AuthorizeError("temporarily_unavailable", "For mange ventende logins. Prøv igen om lidt.")
+        request_id = secrets.token_urlsafe(32)
         self._pending[request_id] = _Pending(
             client_id=client.client_id,
             client_name=client.client_name or client.client_id,
@@ -213,7 +301,7 @@ class PantryOAuthProvider:
         pending = self._live_pending(request_id)
         if pending is None:
             return _page(_expired(), 400)
-        check = await self.check_password(password, request)
+        check = await self.password.check(password, request)
         del password
         if check == "locked":
             return _page(_form(request_id, pending, LOCKED_MESSAGE), 429)
@@ -239,24 +327,6 @@ class PantryOAuthProvider:
         if pending is None or pending.expires_at < time.time():
             return None
         return pending
-
-    async def check_password(self, password: str, request: Request) -> PasswordCheck:
-        """Tjek adgangskoden. Bruges af OAuth-login og appens login, så de deler spærringen pr. afsender."""
-        sender = login_sender(request)
-        if self._locked_out(sender):
-            return "locked"
-        if await anyio.to_thread.run_sync(self.password.verify, password):
-            return "ok"
-        limit = MAX_FAILURES if sender is not None else MAX_SHARED_FAILURES
-        self._failures.setdefault(sender, deque(maxlen=limit)).append(time.time())
-        return "wrong"
-
-    def _locked_out(self, sender: str | None) -> bool:
-        cutoff = time.time() - FAILURE_WINDOW
-        for stale in [s for s, times in self._failures.items() if times[-1] < cutoff]:
-            del self._failures[stale]
-        times = self._failures.get(sender)
-        return times is not None and len(times) == times.maxlen and times[0] >= cutoff
 
     # --- koder og tokens -------------------------------------------------------------------
 
@@ -375,11 +445,66 @@ def login_sender(request: Request) -> str | None:
     return str(ipaddress.ip_network((ip, 64), strict=False)) if ip.version == 6 else str(ip)
 
 
-def build_oauth(settings: Settings, conn: sqlite3.Connection, lock: anyio.Lock) -> PantryOAuthProvider | None:
-    if not settings.oauth_enabled:
+def build_oauth(settings: Settings, conn: sqlite3.Connection, lock: anyio.Lock,
+                password: Gate | None) -> PantryOAuthProvider | None:
+    if password is None or settings.public_url is None:
         return None
-    assert settings.oauth_password is not None and settings.public_url is not None
-    return PantryOAuthProvider(conn, lock, settings.oauth_password, settings.public_url)
+    return PantryOAuthProvider(conn, lock, password, settings.public_url)
+
+
+# --- hemmeligheder uden .env og opsætningen ------------------------------------------------
+
+
+class Setup:
+    """Opsætningssiden efter første start uden .env. Åben, indtil nogen med engangskoden har valgt adgangskode.
+
+    Koden findes kun i hukommelsen og i loggen. Hver start laver en ny."""
+
+    def __init__(self) -> None:
+        chars = "".join(secrets.choice(SETUP_ALPHABET) for _ in range(4 * SETUP_GROUPS))
+        self.code = "-".join(chars[i:i + 4] for i in range(0, len(chars), 4))
+        self.gate = Gate(self)
+
+    def verify(self, typed: str) -> bool:
+        normalized = "".join(c for c in typed.upper() if c.isalnum())
+        return hmac.compare_digest(normalized.encode(), self.code.replace("-", "").encode())
+
+
+def resolve(conn: sqlite3.Connection, settings: Settings) -> tuple[Settings, Setup | None]:
+    """Udfyld token og adgangskode fra `access_secrets`, hvor miljøet ikke har dem.
+
+    Første start uden PANTRY_TOKEN og PANTRY_OAUTH_PASSWORD laver stærke værdier. En installation med
+    værdier i miljøet og uden række her er uændret. Opsætningen er åben, så længe adgangskoden kommer
+    herfra og endnu ikke er valgt, og appen bruger login."""
+    row = conn.execute("SELECT * FROM access_secrets WHERE id = 1").fetchone()
+    if row is None and settings.token is None and settings.oauth_password is None:
+        password = PasswordHash.from_plain(secrets.token_urlsafe(32))
+        conn.execute(
+            """INSERT INTO access_secrets (id, token, password_salt, password_digest, created_at)
+               VALUES (1, ?, ?, ?, ?)""",
+            (secrets.token_urlsafe(32), password.salt.hex(), password.digest.hex(), clock.iso(clock.now())),
+        )
+        row = conn.execute("SELECT * FROM access_secrets WHERE id = 1").fetchone()
+    if row is None:
+        return settings, None
+    stored = PasswordHash(bytes.fromhex(row["password_salt"]), bytes.fromhex(row["password_digest"]))
+    resolved = replace(settings, token=settings.token or row["token"], oauth_password=settings.oauth_password or stored)
+    pending = row["setup_done_at"] is None and settings.oauth_password is None and settings.app_auth == "token"
+    return resolved, Setup() if pending else None
+
+
+def finish_setup(conn: sqlite3.Connection, password: PasswordHash) -> bool:
+    """Gem den valgte adgangskode og luk opsætningen for altid. False: en anden nåede det først."""
+    return conn.execute(
+        """UPDATE access_secrets SET password_salt = ?, password_digest = ?, setup_done_at = ?
+           WHERE id = 1 AND setup_done_at IS NULL""",
+        (password.salt.hex(), password.digest.hex(), clock.iso(clock.now())),
+    ).rowcount == 1
+
+
+def stored_token(conn: sqlite3.Connection) -> str | None:
+    row = conn.execute("SELECT token FROM access_secrets WHERE id = 1").fetchone()
+    return row["token"] if row else None
 
 
 # --- appens cookie-nøgle og tilbagekaldelse -----------------------------------------------
@@ -393,15 +518,17 @@ def app_session_key(conn: sqlite3.Connection) -> bytes:
 
 
 def revoke_all(conn: sqlite3.Connection) -> dict[str, int]:
-    """Slet alle OAuth-grants (tokens og koder), og skift appens cookie-nøgle, så alle logges ud.
+    """Slet alle OAuth-grants (tokens og koder), enheder og invitationer, og skift nøglen bag ældre cookies.
 
-    Virker også, mens serveren kører: den slår tokens og nøglen op ved hver request."""
+    Virker også, mens serveren kører: den slår tokens, enheder og nøglen op ved hver request."""
     with transaction(conn):
         counts = {
             "grants": conn.execute("SELECT COUNT(DISTINCT grant_id) FROM oauth_tokens").fetchone()[0],
             "access_tokens": conn.execute("DELETE FROM oauth_tokens WHERE kind = 'access'").rowcount,
             "refresh_tokens": conn.execute("DELETE FROM oauth_tokens WHERE kind = 'refresh'").rowcount,
             "codes": conn.execute("DELETE FROM oauth_codes").rowcount,
+            "devices": conn.execute("DELETE FROM access_devices").rowcount,
+            "invites": conn.execute("DELETE FROM access_invites").rowcount,
         }
         conn.execute(
             """INSERT INTO app_secret (id, session_key, created_at) VALUES (1, ?, ?)
@@ -420,7 +547,9 @@ def _same_url(a: str | None, b: str) -> bool:
 _CSS = """body{font-family:system-ui,sans-serif;max-width:26rem;margin:4rem auto;padding:0 1rem;color:#2b2b2b}
 h1{font-size:1.4rem}label{display:block;margin:1rem 0 .3rem}input[type=password]{width:100%;padding:.5rem;
 font-size:1rem;box-sizing:border-box}button{margin-top:1rem;padding:.5rem 1.2rem;font-size:1rem}
-.fejl{color:#a12a1f}.lille{color:#666;font-size:.9rem}"""
+.fejl{color:#a12a1f}.lille{color:#666;font-size:.9rem}
+.advarsel{border-left:4px solid #a12a1f;background:#fbeeec;padding:.4rem .8rem;margin:1rem 0}
+.advarsel p{margin:.4rem 0}"""
 
 
 def _page(body: str, status: int) -> HTMLResponse:
@@ -437,19 +566,31 @@ def _page(body: str, status: int) -> HTMLResponse:
 
 
 def _form(request_id: str, pending: _Pending, error: str | None = None) -> str:
-    redirect = pending.params.redirect_uri
-    target = f"{redirect.scheme}://{redirect.host}" + (f":{redirect.port}" if redirect.port else "")
+    """Samtykket. Klientens navn vælger klienten selv, så det er redirect-værten, der står fremhævet."""
+    host = html.escape(pending.params.redirect_uri.host or "")
+    name = html.escape(pending.client_name)
     message = f'<p class="fejl">{html.escape(error)}</p>' if error else ""
     return (
         "<h1>Giv adgang til Pantry</h1>"
-        f"<p><strong>{html.escape(pending.client_name)}</strong> vil have adgang til husstandens lager. "
-        f'Du sendes tilbage til <span class="lille">{html.escape(target)}</span>.</p>'
+        f"<p>Logger du ind, får <strong>{host}</strong> fuld adgang til husstandens lager.</p>"
+        f"{_receiver_note(host, name)}"
         f'{message}<form method="post" action="{LOGIN_PATH}">'
         f'<input type="hidden" name="request" value="{html.escape(request_id)}">'
         '<label for="password">Adgangskode</label>'
         '<input id="password" type="password" name="password" autocomplete="current-password" required autofocus>'
         "<button type=\"submit\">Log ind</button></form>"
     )
+
+
+def _receiver_note(host: str, name: str) -> str:
+    if any(host == d or host.endswith("." + d) for d in KNOWN_RECEIVERS):
+        return f'<p class="lille">Forbindelsen kalder sig {name}.</p>'
+    if host in LOOPBACK_HOSTS:
+        return (f'<p class="advarsel">{host} er et program på denne computer, og det kalder sig {name}. '
+                "Fortsæt kun, hvis du selv har startet forbindelsen, fx fra Claude Code.</p>")
+    return (f'<div class="advarsel"><p><b>Ukendt modtager.</b> {host} er ikke Claude, selv om forbindelsen kalder '
+            f"sig {name}. Den, der står bag adressen, kan læse og ændre alt på lageret.</p>"
+            "<p>Log kun ind, hvis du selv har sat forbindelsen op og kender adressen.</p></div>")
 
 
 def _expired() -> str:

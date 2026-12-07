@@ -1,7 +1,7 @@
 {% set f = freshness(item) %}
 <article class="item state-{{ f.state }}" id="item-{{ item.id }}" data-item="{{ item.id }}" data-quantity="{{ item.quantity }}" data-unit="{{ item.unit }}" data-name="{{ item.product }}">
   <div class="item-slide">
-    <a class="item-main" href="/app/vare/{{ item.id }}" data-sheet hx-boost="false">
+    <a class="item-main" href="{{ app_root(request) }}vare/{{ item.id }}" data-sheet hx-boost="false">
       <span class="swatch" aria-hidden="true"></span>
       <div class="grow">
         <h3>{{ item.product }}</h3>
@@ -15,13 +15,13 @@
     {% if notice %}<p class="notice" role="status">{{ notice }}</p>{% endif %}
     {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
     <div class="actions">
-      <form method="post" action="/app/vare/{{ item.id }}/brugt" data-act="brugt" hx-boost="false">
+      <form method="post" action="{{ app_root(request) }}vare/{{ item.id }}/brugt" data-act="brugt" hx-boost="false">
         <button class="primary">Brugt</button>
       </form>
-      <form method="post" action="/app/vare/{{ item.id }}/halvt" data-act="halvt" hx-boost="false">
+      <form method="post" action="{{ app_root(request) }}vare/{{ item.id }}/halvt" data-act="halvt" hx-boost="false">
         <button>Halvt</button>
       </form>
-      <a class="button square" href="/app/vare/{{ item.id }}" data-sheet hx-boost="false" aria-label="Flyt eller kassér {{ item.product }}">{{ icon("more") }}</a>
+      <a class="button square" href="{{ app_root(request) }}vare/{{ item.id }}" data-sheet hx-boost="false" aria-label="Flyt eller kassér {{ item.product }}">{{ icon("more") }}</a>
     </div>
   </div>
 </article>

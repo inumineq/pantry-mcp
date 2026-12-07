@@ -226,3 +226,16 @@ async def test_tool_rejects_unresolved_ambiguity(server, conn, two_milks):
     assert result["status"] == "ambiguous"
     assert result["unresolved"][0]["line"] == 1
     assert len(result["unresolved"][0]["candidates"]) == 2
+
+
+async def test_shopping_tool_previews_then_adds_a_free_line_once(server):
+    args = {"lines": ["2 æbler"]}
+    preview = await call(server, "add_to_shopping_list", **args, dry_run=True)
+    assert preview["added"][0]["text"] == "2 æbler"
+    assert (await call(server, "get_shopping_suggestions"))["free_lines"] == []
+
+    result = await call(server, "add_to_shopping_list", **args)
+    assert result["added"][0]["added_by"] == "mcp"
+    replay = await call(server, "add_to_shopping_list", **args)
+    assert replay["added"] == []
+    assert len((await call(server, "get_shopping_suggestions"))["free_lines"]) == 1

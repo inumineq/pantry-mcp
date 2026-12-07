@@ -5,6 +5,6 @@
   <h1>{{ title }}</h1>
   <p>{{ message }}</p>
   {% if login %}<p><a class="button primary" href="{{ login }}">Log ind</a></p>{% endif %}
-  {% if back %}<p><a class="button" href="{{ back }}">Tilbage</a></p>{% endif %}
+  {% if back %}<p><a class="button" href="{{ path_prefix(request) }}{{ back }}">Tilbage</a></p>{% endif %}
 </section>
 {% endblock %}

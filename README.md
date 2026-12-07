@@ -3,7 +3,8 @@
 En lokal, selvhostet MCP-server, der holder styr på husstandens lager: køleskab, fryser,
 skabe og lager. Claude, Pantry-appen og andre MCP-servere læser og skriver de samme data.
 
-> Status: under udvikling. Fase 1 (kerne og MCP) er i gang.
+> Status: tidlig version (0.x). Lageret, MCP-værktøjerne, Pantry-appen og REST-API'et virker.
+> Værktøjer og formater kan stadig ændre sig mellem 0.x-versioner.
 
 ## Principper
 
@@ -33,9 +34,12 @@ claude mcp add --scope user pantry -- uvx pantry-mcp
 Med Docker Compose:
 
 ```bash
-cp deploy/.env.example deploy/.env             # sæt PANTRY_TOKEN
 docker compose -f deploy/compose.yaml up -d    # Pantry på 127.0.0.1:8000
+docker compose -f deploy/compose.yaml logs pantry   # engangskoden til opsætningen
 ```
+
+Du skal ikke redigere en `.env`. Pantry laver selv token og adgangskode ved første start, og du
+vælger adgangskoden på `http://127.0.0.1:8000/app/opsaetning` med engangskoden fra loggen.
 
 Backup, opdatering, eksport, afinstallation og egen reverse proxy står i
 [docs/self-hosting.md](docs/self-hosting.md). Env-variablerne står i
@@ -49,7 +53,17 @@ så de passer til dit hjem.
 Serveren leverer også Pantry-appen: en webapp på `/app/`, som du kan lægge på telefonens
 hjemmeskærm (ingen App Store). Med den registrerer du varer, scanner stregkoder, tæller op, ser
 indkøbslisten og svarer på madplanens spørgsmål uden at åbne jeres AI-assistent. Andre i husstanden får adgang
-med et login-link. Se [docs/app.md](docs/app.md).
+med en QR-kode fra en telefon, der allerede er logget ind. Se [docs/app.md](docs/app.md).
+
+## Claude Code-plugin
+
+Repoet er også en plugin-marketplace. Pluginet giver Claude Code MCP-serveren og to skills: de
+faste arbejdsgange og en, der fylder lageret fra jeres seneste netordrer. Se
+[docs/plugin.md](docs/plugin.md).
+
+```
+/plugin install pantry --marketplace inumineq/pantry-mcp
+```
 
 ## Virker alene. Bedre sammen.
 

@@ -2,6 +2,7 @@ import dataclasses
 import re
 from datetime import timedelta
 
+import httpx2
 import pytest
 from fastapi.testclient import TestClient
 
@@ -90,7 +91,7 @@ def test_overview_shows_zone_counts_use_soon_and_shortage(client):
     assert text.index("Brug snart") < text.index("Fryser")
     assert "Yoghurt" in text and "Letmælk" in text  # udløbet og under 3 dage
     assert "Bolognese" not in text.split("Zoner")[0]
-    assert "1 vare under baseline" in text
+    assert "1 på indkøbslisten" in text
 
 
 def test_zone_groups_by_category_with_colour_codes(client):
@@ -226,6 +227,21 @@ def test_csrf_accepts_same_host_referer_and_forwarded_host(client):
     assert client.post(f"/app/vare/{item_id}/halvt", headers=proxied).status_code == 200
 
 
+@pytest.mark.parametrize(("origin", "host", "status"), [
+    ("https://pantry.example.com", "pantry.example.com:443", 200),
+    ("http://pantry.example.com", "pantry.example.com:80", 200),
+    ("https://pantry.example.com:443", "pantry.example.com", 200),
+    ("https://PANTRY.example.com", "pantry.example.com", 200),
+    ("https://pantry.example.com", "pantry.example.com:8443", 403),
+    ("http://pantry.example.com", "pantry.example.com:443", 403),
+])
+def test_csrf_treats_a_default_port_like_no_port(client, origin, host, status):
+    """En proxy på 443, der sender `Host: vært:443`, må ikke få alle POST afvist."""
+    item_id = fill(conn_of(client))["Bolognese"]["id"]
+    resp = client.post(f"/app/vare/{item_id}/halvt", headers={**AUTH, "Origin": origin, "Host": host})
+    assert resp.status_code == status
+
+
 # --- adgang -----------------------------------------------------------------------------------
 #
 # Matricen: kun token, kun OAuth, begge, `none` og ingen af dem (kun localhost).
@@ -261,7 +277,7 @@ def assert_logged_in(client, resp):
 def test_token_mode_requires_bearer_or_login_cookie(client):
     denied = client.get("/app/", follow_redirects=False)
     assert denied.status_code == 401
-    assert "login-linket" in denied.text
+    assert "invitation" in denied.text
     assert client.get("/app/", headers={"Authorization": "Bearer forkert"}).status_code == 401
     assert client.get("/app/", headers=AUTH).status_code == 200
 
@@ -364,7 +380,7 @@ def test_forged_cookie_is_refused(client):
 
 
 def test_none_mode_opens_the_app_but_not_the_api(make_client):
-    client = make_client(app_auth="none")
+    client = make_client(app_auth="none", allowed_hosts=frozenset({"pantry.example.ts.net"}))
     assert client.get("/app/").status_code == 200
     assert client.get("/app/indkoeb", headers=OTHER_HOST).status_code == 200
     assert client.get("/app/login", follow_redirects=False).headers["location"] == "/app/"
@@ -372,11 +388,40 @@ def test_none_mode_opens_the_app_but_not_the_api(make_client):
     assert client.post("/mcp").status_code == 401
 
 
-def test_without_token_or_oauth_the_app_is_localhost_only(make_client):
-    client = make_client(token=None)
-    assert client.get("/app/").status_code == 200
-    assert client.get("/app/", headers={"Host": "evil.example"}).status_code == 403
-    assert client.get("/app/login", follow_redirects=False).headers["location"] == "/app/"
+@pytest.mark.parametrize("host", ["evil.example:8000", "evil.example", "127.0.0.1.evil.example"])
+def test_none_mode_refuses_unknown_hosts_against_dns_rebinding(make_client, host):
+    """En side, der rebinder sit navn til 127.0.0.1, sender sin egen vært i Host (audit L1)."""
+    client = make_client(app_auth="none")
+    foreign = {"Host": host, "Origin": f"http://{host}"}
+    assert client.get("/app/", headers=foreign).status_code == 403
+    resp = client.post("/app/tilfoej", data={"name": "Rebind", "quantity": "1", "location": "1"},
+                       headers=foreign)
+    assert resp.status_code == 403
+    assert conn_of(client).execute("SELECT COUNT(*) FROM stock_items").fetchone()[0] == 0
+
+
+@pytest.mark.parametrize(("host", "overrides"), [
+    ("127.0.0.1:8000", {}),
+    ("localhost:8000", {}),
+    ("[::1]:8000", {}),
+    ("pantry.example.ts.net", {"allowed_hosts": frozenset({"pantry.example.ts.net", "kiosk.local"})}),
+    ("Kiosk.local:8000", {"allowed_hosts": frozenset({"pantry.example.ts.net", "kiosk.local"})}),
+])
+def test_none_mode_accepts_localhost_and_allowed_hosts(make_client, host, overrides):
+    client = make_client(app_auth="none", **overrides)
+    assert client.get("/app/", headers={"Host": host}).status_code == 200
+    resp = client.post("/app/tilfoej", data={"name": "Kaffe", "quantity": "1", "location": "1"},
+                       headers={"Host": host, "Origin": f"http://{host}"})
+    assert resp.status_code == 200
+
+
+def test_allowed_hosts_are_read_from_the_environment(monkeypatch):
+    from pantry_mcp.config import Settings
+
+    monkeypatch.setenv("PANTRY_ALLOWED_HOSTS", "pantry.example.ts.net, Kiosk.local  tablet.lan")
+    assert Settings.from_env().allowed_hosts == {"pantry.example.ts.net", "kiosk.local", "tablet.lan"}
+    monkeypatch.delenv("PANTRY_ALLOWED_HOSTS")
+    assert Settings.from_env().allowed_hosts == frozenset()
 
 
 @pytest.mark.parametrize("overrides", [
@@ -656,13 +701,36 @@ def test_ean_lookup_falls_back_to_open_food_facts_when_enabled(make_client, monk
     assert (hit["name"], hit["location_id"]) == ("Frosne ærter", 2)  # Frost → fryseren
 
 
+@pytest.mark.parametrize(("off_answer", "expected"), [
+    ("404", {"found": False, "ean": "4006381333931"}),
+    ("refused", {"found": False, "ean": "4006381333931", "unavailable": True}),
+])
+def test_ean_lookup_tells_an_unknown_code_from_open_food_facts_being_unreachable(make_client, monkeypatch,
+                                                                                 off_answer, expected):
+    """Appen skal kunne sige "ukendt stregkode" og "kunne ikke nå Open Food Facts" hver for sig."""
+    client = make_client(off_lookup=True)
+
+    def answer(request):
+        if off_answer == "refused":
+            raise httpx2.ConnectError("forbindelsen blev afvist", request=request)
+        return httpx2.Response(404, json={"status": 0, "status_verbose": "product not found"})
+
+    real_client = httpx2.Client
+    monkeypatch.setattr("httpx2.Client", lambda **kwargs: real_client(transport=httpx2.MockTransport(answer), **kwargs))
+    resp = client.get("/app/ean/4006381333931", headers=AUTH)
+    assert (resp.status_code, resp.json()) == (200, expected)
+
+
 # --- indkøb, bekræft, optælling og historik ------------------------------------------------------
 
 
 def test_shopping_list_has_checkboxes_and_copy_text(client):
     fill(conn_of(client))
     text = client.get("/app/indkoeb", headers=AUTH).text
-    assert 'data-line="Hakkede tomater: 2 dåse"' in text
+    assert 'data-check' in text
+    assert "Hakkede tomater" in text
+    assert "2 dåse" in text
+    assert "data-copy-text" in text
     assert "Kopiér liste" in text
 
 

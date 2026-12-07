@@ -2,12 +2,12 @@
 {% block title %}Pak ud{% endblock %}
 {% block header %}
 {% if step == "item" %}
-<a class="square" href="/app/udpak" aria-label="Afbryd udpakningen">{{ icon("back") }}</a>
+<a class="square" href="{{ app_root(request) }}udpak" aria-label="Afbryd udpakningen">{{ icon("back") }}</a>
 <h1>Pak ud</h1>
 <span class="top-count mono">{{ count }}</span>
-{% if count %}<a class="button small" href="/app/udpak/faerdig?varer={{ varer }}">Færdig</a>{% endif %}
+{% if count %}<a class="button small" href="{{ app_root(request) }}udpak/faerdig?varer={{ varer }}">Færdig</a>{% endif %}
 {% else %}
-<a class="square" href="/app/" aria-label="Til lageret">{{ icon("back") }}</a>
+<a class="square" href="{{ app_root(request) }}" aria-label="Til lageret">{{ icon("back") }}</a>
 <h1>Pak ud</h1>
 {% endif %}
 {% endblock %}
@@ -22,7 +22,7 @@
     <li>Tjek mængde og zone.</li>
     <li>Tryk <b>Næste vare</b>, og tag den næste op af kassen.</li>
   </ol>
-  <a class="button primary wide" href="/app/udpak/vare">Begynd</a>
+  <a class="button primary wide" href="{{ app_root(request) }}udpak/vare">Begynd</a>
 </section>
 
 {% elif step == "item" %}
@@ -31,9 +31,9 @@
 {% endif %}
 <h2 class="flow-title">{{ "Første vare" if not count else "Næste vare" }}</h2>
 <div {% if not error and not candidates %}data-scan-auto{% endif %}>
-{% with action = "/app/udpak/vare", submit_label = "Næste vare" %}{% include "_add_form.html" %}{% endwith %}
+{% with action = app_root(request) ~ "udpak/vare", submit_label = "Næste vare" %}{% include "_add_form.html" %}{% endwith %}
 </div>
-{% if count %}<a class="button wide" href="/app/udpak/faerdig?varer={{ varer }}">Færdig, vis opsummering</a>{% endif %}
+{% if count %}<a class="button wide" href="{{ app_root(request) }}udpak/faerdig?varer={{ varer }}">Færdig, vis opsummering</a>{% endif %}
 
 {% else %}
 <section class="flow-end">
@@ -56,8 +56,8 @@
 </section>
 {% endfor %}
 <div class="stack">
-  <a class="button primary wide" href="/app/">Til lageret</a>
-  <a class="button wide" href="/app/udpak/vare">Pak flere ud</a>
+  <a class="button primary wide" href="{{ app_root(request) }}">Til lageret</a>
+  <a class="button wide" href="{{ app_root(request) }}udpak/vare">Pak flere ud</a>
 </div>
 {% endif %}
 {% endblock %}

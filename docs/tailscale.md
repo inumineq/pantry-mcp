@@ -44,16 +44,11 @@ curl -fsSL  $base/.env.example -o .env
 Sæt i `.env`:
 
 ```bash
-PANTRY_TOKEN=change-me          # langt og tilfældigt, se nedenfor
-TS_AUTHKEY=tskey-auth-XXXX      # nøglen fra trin 1
+TS_AUTHKEY=tskey-auth-…         # nøglen fra trin 1
 TS_HOSTNAME=pantry              # maskinens navn på tailnettet
 ```
 
-Lav et token:
-
-```bash
-python3 -c "import secrets; print(secrets.token_urlsafe(32))"
-```
+Resten kan stå tomt. Pantry laver selv sit token og sin adgangskode ved første start.
 
 ### 3. Start
 
@@ -73,6 +68,17 @@ curl https://pantry.<dit-tailnet>.ts.net/healthz      # {"status":"ok","schema_v
 ```
 
 Det første kald kan tage nogle sekunder, mens certifikatet udstedes.
+
+### 4. Sæt Pantry op
+
+Find engangskoden i loggen:
+
+```bash
+docker compose -f compose.tailscale.yaml logs pantry | grep engangskoden
+```
+
+Åbn `https://pantry.<dit-tailnet>.ts.net/app/opsaetning` fra en enhed på tailnettet, skriv koden,
+og vælg adgangskoden. Se [Første gang i app.md](app.md#første-gang).
 
 ## HTTPS med `serve.json`
 
@@ -129,32 +135,33 @@ Begge skal installere Tailscale-appen på telefonen og logge ind.
 ## Pantry-appen på telefonen
 
 1. Installer Tailscale-appen, og log ind på samme tailnet (eller acceptér delingen).
-2. Åbn login-linket én gang i telefonens browser:
-
-   ```text
-   https://pantry.<dit-tailnet>.ts.net/app/login?token=<PANTRY_TOKEN>
-   ```
-
-   Browseren får en cookie og sendes videre til `/app/`. Tokenet forsvinder fra
-   adresselinjen. Linket indeholder `PANTRY_TOKEN`, så send det kun ad en sikker kanal.
-3. **Føj til hjemmeskærm:**
+2. På en enhed, der er logget ind i Pantry-appen: vælg **Telefoner og enheder**, skriv telefonens
+   navn, og tryk **Lav QR-kode**.
+3. Scan koden med telefonens kamera, og tryk **Log ind**. På iPhone skal invitationen åbne i Safari.
+   Invitationen virker én gang og i et kvarter.
+4. **Føj til hjemmeskærm**, når telefonen er logget ind:
    - iPhone (Safari): Del → Føj til hjemmeskærm.
    - Android (Chrome): menuen → Føj til startskærm (eller Installer app).
 
-   Appen åbner derefter uden adresselinje.
+   Appen åbner derefter uden adresselinje og er logget ind.
 
 Detaljer om adgang, `PANTRY_APP_AUTH=none` og kiosk-mode står i [app.md](app.md).
 
 ## Claude Desktop og Claude Code via tailnettet
 
-Computeren skal køre Tailscale og være på tailnettet. Begge klienter sender `PANTRY_TOKEN` som
-bearer-token. Serveren behøver ikke OAuth eller Funnel.
+Computeren skal køre Tailscale og være på tailnettet. Begge klienter sender Pantrys token som
+bearer-token. Serveren behøver ikke OAuth eller Funnel. Tokenet er `PANTRY_TOKEN`, eller det,
+Pantry selv har lavet:
+
+```bash
+docker compose -f compose.tailscale.yaml exec pantry pantry-mcp token
+```
 
 **Claude Code:**
 
 ```bash
 claude mcp add --scope user --transport http pantry https://pantry.<dit-tailnet>.ts.net/mcp \
-  --header "Authorization: Bearer <PANTRY_TOKEN>"
+  --header "Authorization: Bearer <token>"
 ```
 
 **Claude Desktop** kan ikke selv sende en header til en remote server. Broen
@@ -167,7 +174,7 @@ claude mcp add --scope user --transport http pantry https://pantry.<dit-tailnet>
     "pantry": {
       "command": "npx",
       "args": ["-y", "mcp-remote", "https://pantry.<dit-tailnet>.ts.net/mcp",
-               "--header", "Authorization: Bearer <PANTRY_TOKEN>"]
+               "--header", "Authorization: Bearer <token>"]
     }
   }
 }
@@ -233,10 +240,10 @@ lidt efter første kald.
 Admin-konsollen kan teste policyen for en bestemt bruger og maskine.
 
 **`/healthz` svarer, men Claude får 401.** Bearer-tokenet mangler eller er forkert. Det skal være
-præcis `PANTRY_TOKEN` fra `.env`.
+præcis det, `pantry-mcp token` viser.
 
-**Appen siger "Log ind" eller "Forkert login-link".** Åbn login-linket med det aktuelle
-`PANTRY_TOKEN`. Er tokenet skiftet, skal alle enheder bruge et nyt link.
+**Appen siger "Log ind".** Log ind med adgangskoden, eller bed om en invitation fra en enhed, der er
+logget ind. Se [app.md](app.md#tilføj-en-telefon).
 
 **Scanneren starter ikke.** Brug `https://`-adressen, og giv browseren lov til kameraet.
 

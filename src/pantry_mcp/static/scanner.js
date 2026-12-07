@@ -7,6 +7,7 @@
 "use strict";
 
 (() => {
+  const appRoot = new URL(document.querySelector('meta[name="pantry-app"]').content, location.href);
   const FORMATS = ["ean_13", "ean_8", "upc_a", "upc_e"];
   const EAN = /^(\d{8}|\d{12,14})$/;
   const SCAN_EVERY_MS = 120;
@@ -37,7 +38,7 @@
     if (window.ZXing) return Promise.resolve(window.ZXing);
     return new Promise((resolve, reject) => {
       const script = document.createElement("script");
-      script.src = "/static/vendor/zxing.min.js";
+      script.src = new URL("../static/vendor/zxing.min.js", appRoot).href;
       script.onload = () => resolve(window.ZXing);
       script.onerror = () => reject(new Error("ZXing kunne ikke indlæses"));
       document.head.appendChild(script);
@@ -193,20 +194,28 @@
     session = null;
   }
 
-  function beep() {
+  // iOS spiller kun lyd fra en AudioContext, der er startet under et tryk, og koden aflæses først
+  // sekunder efter trykket. Konteksten startes derfor ved hvert tryk i appen og genbruges til bippet.
+  let audio = null;
+  function wakeAudio() {
+    if (!dialog()) return;
     try {
-      const Ctx = window.AudioContext || window.webkitAudioContext;
-      const ctx = new Ctx();
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.frequency.value = 1320;
-      gain.gain.setValueAtTime(0.08, ctx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.12);
-      osc.connect(gain).connect(ctx.destination);
-      osc.start();
-      osc.stop(ctx.currentTime + 0.12);
-      osc.onended = () => ctx.close();
+      audio ??= new (window.AudioContext || window.webkitAudioContext)();
+      if (audio.state !== "running") audio.resume().catch(() => {});
     } catch { /* ingen lyd her */ }
+  }
+  document.addEventListener("click", wakeAudio, true);
+
+  function beep() {
+    if (audio?.state !== "running") return;
+    const osc = audio.createOscillator();
+    const gain = audio.createGain();
+    osc.frequency.value = 1320;
+    gain.gain.setValueAtTime(0.08, audio.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.0001, audio.currentTime + 0.12);
+    osc.connect(gain).connect(audio.destination);
+    osc.start();
+    osc.stop(audio.currentTime + 0.12);
   }
 
   // --- Arket ---------------------------------------------------------------------------------------
@@ -296,13 +305,20 @@
     const lookedUp = lookup(code);
     setTimeout(async () => {
       stop();
-      await lookedUp;
-      if (box.open) box.close();
+      closeAndFocus(await lookedUp);
     }, window.Pantry?.reduced() ? 250 : HELD_MS);
+  }
+
+  // Det modale ark gør resten af siden inert, så feltet kan først få fokus, når arket er lukket.
+  function closeAndFocus(field) {
+    if (dialog().open) dialog().close();
+    field?.focus({ preventScroll: true });
+    field?.select?.();
   }
 
   // --- Opslag og formular ------------------------------------------------------------------------
 
+  /** Udfylder formularen og returnerer feltet, brugeren skal videre til. */
   async function lookup(ean) {
     const form = $("[data-scan-form]");
     if (!form) return;
@@ -319,20 +335,20 @@
     say("Slår varen op …", false);
     let data;
     try {
-      const resp = await fetch(`/app/ean/${encodeURIComponent(ean)}`, { credentials: "same-origin" });
-      if (resp.status === 401) return location.assign("/app/login");
+      const resp = await fetch(new URL(`ean/${encodeURIComponent(ean)}`, appRoot), { credentials: "same-origin" });
+      if (resp.status === 401) return location.assign(new URL("login", appRoot));
       data = await resp.json();
     } catch {
       say("Opslaget fejlede. Skriv navnet selv.", false);
-      return;
+      return form.elements.name;
     } finally {
       document.dispatchEvent(new CustomEvent("pantry:scan", { detail: { ean } }));
     }
     if (!data.found) {
-      say("Ukendt stregkode. Skriv navnet, så genkendes den næste gang.", false);
+      say(data.unavailable ? "Kunne ikke nå Open Food Facts. Skriv navnet, så genkendes stregkoden næste gang."
+        : "Ukendt stregkode. Skriv navnet, så genkendes den næste gang.", false);
       form.elements.name.value = "";
-      form.elements.name.focus();
-      return;
+      return form.elements.name;
     }
     form.elements.name.value = data.name;
     if (data.category) {
@@ -344,8 +360,7 @@
     if (zone) zone.checked = true;
     const extra = [data.brand, data.quantity].filter(Boolean).join(", ");
     say(`Fundet: ${data.name}${extra ? ` (${extra})` : ""}`, true);
-    form.elements.quantity.focus({ preventScroll: true });
-    form.elements.quantity.select?.();
+    return form.elements.quantity;
   }
 
   // En app på hjemmeskærmen har ingen adresselinje til `?scanner=debug`. Tre hurtige tryk på
@@ -374,6 +389,7 @@
     const box = dialog();
     if (!box) return;
     if (!box.open) box.showModal();
+    manualHint(null);
     start();
   }
 
@@ -401,22 +417,51 @@
     }
   });
 
+  // --- Nummeret skrevet i hånden -----------------------------------------------------------------
+  // Kameraets dekodere tjekker selv kontrolcifferet. Et nummer skrevet i hånden tjekkes her, så en
+  // tastefejl ikke slås op som en ukendt vare og gemmes på den vare, brugeren derefter skriver.
+
+  /** GS1's kontrolciffer for EAN-8, UPC-A, EAN-13 og GTIN-14: cifrene vægtes skiftevis 3 og 1 fra højre. */
+  function checkDigitOk(code) {
+    const digits = [...code].map(Number);
+    const check = digits.pop();
+    const sum = digits.reverse().reduce((total, digit, i) => total + digit * (i % 2 ? 1 : 3), 0);
+    return (10 - (sum % 10)) % 10 === check;
+  }
+
+  /** UPC-E udfoldet til UPC-A, som dens kontrolciffer er regnet på. */
+  function upcA(code) {
+    const [p, last] = [code.slice(1, 7), Number(code[6])];
+    const middle = last <= 2 ? p.slice(0, 2) + p[5] + "0000" + p.slice(2, 5)
+      : last === 3 ? p.slice(0, 3) + "00000" + p.slice(3, 5)
+      : last === 4 ? p.slice(0, 4) + "00000" + p[4]
+      : p.slice(0, 5) + "0000" + p[5];
+    return code[0] + middle + code[7];
+  }
+
+  // Otte cifre er EAN-8 eller UPC-E.
+  const validCode = (code) => checkDigitOk(code) || (code.length === 8 && /^[01]/.test(code) && checkDigitOk(upcA(code)));
+
+  /** Hjælpeteksten under feltet viser også fejlen. `null` sætter den oprindelige tekst tilbage. */
+  function manualHint(problem) {
+    const hint = $("[data-scan-manual-hint]", dialog());
+    hint.dataset.text ??= hint.textContent;
+    hint.textContent = problem || hint.dataset.text;
+    hint.classList.toggle("bad", Boolean(problem));
+  }
+
   document.addEventListener("submit", (event) => {
     const form = event.target.closest("[data-scan-manual]");
     if (!form) return;
     event.preventDefault();
-    const hint = $("[data-scan-manual-hint]", dialog());
     const ean = form.elements.ean.value.replace(/\s+/g, "");
-    if (!EAN.test(ean)) {
-      hint.textContent = "Nummeret skal være på 8, 12 eller 13 cifre.";
-      hint.classList.add("bad");
-      form.elements.ean.focus();
-      return;
-    }
-    hint.classList.remove("bad");
+    const problem = !EAN.test(ean) ? "Nummeret skal være på 8, 12, 13 eller 14 cifre."
+      : !validCode(ean) ? "Et af cifrene er forkert. Tjek nummeret." : null;
+    manualHint(problem);
+    if (problem) return form.elements.ean.focus();
     form.reset();
     stop();
-    lookup(ean).then(() => dialog().close());
+    lookup(ean).then(closeAndFocus);
   });
 
   // Kameraet slukkes, når arket lukkes, siden skjules eller HTMX skifter side.
@@ -428,7 +473,7 @@
     }
   });
   addEventListener("pagehide", stop);
-  document.addEventListener("htmx:beforeSwap", stop);
+  document.addEventListener("htmx:beforeSwap", (event) => { if (event.detail.target === document.body) stop(); });
 
   // "Pak ud" åbner scanneren af sig selv ved hver ny vare.
   function auto() {
