@@ -183,7 +183,9 @@ Ejer: `services/recipes.py`, `services/meals.py`, `tools/meals.py`, `tests/test_
 
 - `check_recipe(ingredients)`: ingrediens `{name, quantity?, unit?}`. Svar i tre lister: `have`,
   `partial` (med hvor meget der mangler) og `missing`. Enhedskonvertering kun inden for samme
-  dimension (g/kg, ml/l/dl). Ellers sammenlignes antal, og usikkerheden markeres.
+  dimension (g/kg, ml/l/dl). Ellers sammenlignes antal, og usikkerheden markeres. Er den ene enhed
+  vægt eller rumfang (400 g mod pakker), reserveres og trækkes højst én af lagerets enheder, og
+  ingrediensen regnes som dækket.
 - `consume_recipe(ingredients, dry_run=True)`: trækker fra via `consume_stock`. Basisvarer
   (salt, peber, olie, vand) springes over.
 - `register_meal_plan(title, meals[{date, name, recipe_ref?, ingredients[]}])`: gemmer og

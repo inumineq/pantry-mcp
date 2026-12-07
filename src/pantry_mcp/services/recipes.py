@@ -3,7 +3,8 @@
 En ingrediens er `{name, quantity?, unit?}`. Den findes på lager via produktmatching (bedste lag
 først, varer på lager foretrukket) og trækkes fra varerne i rækkefølgen køl/skab før fryser og
 derefter kortest holdbarhed. Enheder omregnes kun inden for samme dimension (g/kg, ml/dl/l).
-Passer enhederne ikke, sammenlignes antal, og resultatet markeres `uncertain`.
+Passer enhederne ikke, sammenlignes antal, og resultatet markeres `uncertain`. Mod vægt eller rumfang
+tæller højst én af lagerets enheder.
 
 `find_stock` og `draw` bruges også af madplanen (`services.meals`).
 """
@@ -98,19 +99,24 @@ def draw(
     Returnerer `(træk, taget, uncertain)`: træk er `(vare, mængde i varens enhed)`, taget er den samlede
     mængde i ingrediensens enhed, og uncertain er sand, hvis en enhed ikke kunne omregnes, så der blev
     talt antal. `field` er "quantity" (forbrug) eller "available" (reservation).
+
+    Står den ene enhed for vægt eller rumfang (400 g mod pakker), giver antal ingen mening. Så tages
+    højst én af varens enheder, og ingrediensen regnes som dækket.
     """
     takes, remaining, uncertain = [], float(quantity), False
     for item in items:
         if remaining <= _EPS:
             break
         factor = unit_factor(unit, item["unit"])
+        one_unit = False
         if factor is None:
             factor, uncertain = 1.0, True
-        take = q(min(float(item[field]), remaining * factor))
+            one_unit = normalize_unit(unit) in _UNITS or normalize_unit(item["unit"]) in _UNITS
+        take = q(min(float(item[field]), remaining * factor, 1.0 if one_unit else math.inf))
         if take <= _EPS:
             continue
         takes.append((item, take))
-        remaining = q(remaining - take / factor)
+        remaining = 0.0 if one_unit else q(remaining - take / factor)
     return takes, q(quantity - remaining), uncertain
 
 
@@ -143,7 +149,8 @@ def check_recipe(conn: sqlite3.Connection, ingredients: list[dict[str, Any]]) ->
         _, taken, uncertain = draw(items, quantity, unit, field="available")
         result.update(available=taken, uncertain=uncertain)
         if uncertain:
-            result["note"] = "Enhederne kan ikke omregnes, så der er sammenlignet antal."
+            result["note"] = ("Enhederne kan ikke omregnes, så der er sammenlignet antal. Mod vægt eller rumfang "
+                              "regnes én af lagerets enheder som nok.")
         short = q(quantity - taken)
         if short <= _EPS:
             have.append(result)
