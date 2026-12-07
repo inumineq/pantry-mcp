@@ -488,8 +488,7 @@ def resolve(conn: sqlite3.Connection, settings: Settings) -> tuple[Settings, Set
     if row is None:
         return settings, None
     stored = PasswordHash(bytes.fromhex(row["password_salt"]), bytes.fromhex(row["password_digest"]))
-    resolved = replace(settings, token=settings.token or row["token"],
-                                   oauth_password=settings.oauth_password or stored)
+    resolved = replace(settings, token=settings.token or row["token"], oauth_password=settings.oauth_password or stored)
     pending = row["setup_done_at"] is None and settings.oauth_password is None and settings.app_auth == "token"
     return resolved, Setup() if pending else None
 
