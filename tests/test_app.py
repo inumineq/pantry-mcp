@@ -161,3 +161,36 @@ def test_cli_parses_stdio_by_default_and_serve_with_overrides():
     assert parser.parse_args([]).command is None
     args = parser.parse_args(["serve", "--host", "127.0.0.1", "--port", "9000"])
     assert (args.command, args.host, args.port) == ("serve", "127.0.0.1", 9000)
+
+
+HUGE = 99999999999999999999
+AUTH = {"Authorization": "Bearer test-token"}
+
+
+@pytest.mark.parametrize("method, path, body", [
+    ("GET", f"/api/v1/stock/{HUGE}", None),
+    ("GET", "/api/v1/stock/expiring?days=-99999999999", None),
+    ("POST", "/api/v1/stock/adjust", {"ref": HUGE, "quantity": 1}),
+    ("GET", f"/api/v1/events?stock_item_id={HUGE}", None),
+    ("GET", f"/app/vare/{HUGE}", None),
+])
+async def test_huge_integers_are_a_client_error_not_a_crash(settings, method, path, body):
+    async with running(settings) as (_, http):
+        r = await http.request(method, path, json=body, headers=AUTH)
+    assert r.status_code == 400
+    assert "for stort" in r.text
+
+
+@pytest.mark.parametrize("path", ["/api/v1/stock/abc", "/api/v1/findes-ikke", "/app/findes-ikke",
+                                  "/static/app.css", "/healthz"])
+async def test_every_response_has_the_security_headers(settings, path):
+    async with running(settings) as (_, http):
+        r = await http.get(path, headers=AUTH)
+    assert r.headers["x-content-type-options"] == "nosniff"
+    assert "frame-ancestors 'none'" in r.headers["content-security-policy"]
+
+
+async def test_static_files_can_be_cached(settings):
+    async with running(settings) as (_, http):
+        r = await http.get("/static/app.css")
+    assert r.status_code == 200 and "no-store" not in r.headers.get("cache-control", "")
