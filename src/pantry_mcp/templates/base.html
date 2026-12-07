@@ -24,7 +24,7 @@
   <script src="/static/scanner.js?v={{ version }}" defer></script>
   {% block head %}{% endblock %}
 </head>
-<body class="{% if kiosk %}kiosk{% endif %}{% if bare %} bare{% endif %}" hx-boost="true">
+<body class="{% if kiosk %}kiosk{% endif %}{% if bare %} bare{% endif %}" hx-boost="{{ 'false' if kiosk or bare else 'true' }}">
   <header class="top">
     {% block header %}<a class="brand" href="/app/">{% include "art/logo.svg" %}<b>Pantry</b></a>{% endblock %}
   </header>
