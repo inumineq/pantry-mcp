@@ -1,8 +1,12 @@
+import re
 import sqlite3
 from itertools import permutations
+from urllib.parse import urljoin, urlsplit
 
 import pytest
+from fastapi.testclient import TestClient
 
+from pantry_mcp.app import create_app
 from pantry_mcp.domain import LocationKind, PantryError
 from pantry_mcp.services import baseline, locations, matching, starter, stock
 from pantry_mcp.services.starter import Focus
@@ -230,3 +234,142 @@ def test_the_offer_marks_what_is_on_stock_and_writes_nothing(conn):
     assert offered["Letmælk"]["on_stock"] and offered["Letmælk"]["unit"] == "pakke"
     assert [n for n, i in offered.items() if i["on_stock"]] == ["Letmælk"]
     assert _counts(conn) == before
+
+
+# --- appen -------------------------------------------------------------------------------------
+
+BASE = "http://127.0.0.1:8000"
+AUTH = {"Authorization": "Bearer test-token"}
+SAME = {**AUTH, "Origin": BASE}
+PAGES = ["/app/fokus", "/app/startpakke", "/app/velkommen", "/app/"]
+
+
+@pytest.fixture
+def client(settings, frozen_now):
+    with TestClient(create_app(settings), base_url=BASE) as c:
+        yield c
+
+
+def _conn(client):
+    return client.app.state.conn
+
+
+def _fill(conn):
+    starter.apply(conn, ["Letmælk", "Frosne ærter"], source="app")
+    stock.add_stock(conn, [{"name": "Bolognese", "quantity": 6, "unit": "portion", "location": "Fryser"}],
+                    source="mcp")
+
+
+def _path(page, link):
+    return urlsplit(urljoin(BASE + page, link)).path
+
+
+@pytest.mark.parametrize("filled", [False, True])
+@pytest.mark.parametrize("page", PAGES)
+def test_the_pages_render_with_an_empty_and_a_filled_store(client, page, filled):
+    if filled:
+        _fill(_conn(client))
+    resp = client.get(page, headers=AUTH)
+    assert resp.status_code == 200
+    assert '<html lang="da">' in resp.text and "Fejl" not in resp.text
+    assert not re.search(r"\son[a-z]+=", resp.text)
+
+
+@pytest.mark.parametrize("page", ["/app/fokus", "/app/startpakke"])
+def test_relative_links_on_the_new_pages_lead_to_app_pages(client, page):
+    text = client.get(page, headers=AUTH).text
+    links = re.findall(r'(?:href|action)="([^"/][^"]*)"', text)
+    assert links
+    for link in links:
+        assert _path(page, link).startswith("/app/"), link
+        assert client.get(_path(page, link), headers=AUTH).status_code == 200, link
+
+
+def test_choosing_a_focus_saves_it_and_opens_the_startpakke(client):
+    resp = client.post("/app/fokus", data={"focus": "freezer"}, headers=SAME, follow_redirects=False)
+    assert (resp.status_code, resp.headers["location"]) == (303, "/app/startpakke")
+    assert starter.get_focus(_conn(client)) is Focus.FREEZER
+    assert "Kun fryseren" in client.get("/app/startpakke", headers=AUTH).text
+
+
+def test_an_unknown_focus_is_refused(client):
+    resp = client.post("/app/fokus", data={"focus": "kælderen"}, headers=SAME)
+    assert resp.status_code == 400
+    assert starter.get_focus(_conn(client)) is None
+
+
+@pytest.mark.parametrize(("path", "data"), [("/app/fokus", {"focus": "freezer"}),
+                                            ("/app/startpakke", {"vare": ["Letmælk"]})])
+def test_posts_from_another_site_are_refused(client, path, data):
+    resp = client.post(path, data=data, headers={**AUTH, "Origin": "http://evil.example"})
+    assert resp.status_code == 403
+    assert starter.get_focus(_conn(client)) is None
+    assert _counts(_conn(client))["stock_items"] == 0
+
+
+def test_ticking_the_startpakke_fills_stock_and_baseline_once(client):
+    form = {"vare": ["Letmælk", "Frosne ærter", "Hakkede tomater"]}
+    first = client.post("/app/startpakke", data=form, headers=SAME)
+    assert first.status_code == 200 and "lagt på lager" in first.text
+    assert [(name, kind) for name, kind, *_ in _active(_conn(client))] == [
+        ("Frosne ærter", "freezer"), ("Hakkede tomater", "pantry"), ("Letmælk", "fridge")]
+    assert [name for name, *_ in _baselines(_conn(client))] == ["Frosne ærter", "Hakkede tomater", "Letmælk"]
+    after_first = _counts(_conn(client))
+    second = client.post("/app/startpakke", data=form, headers=SAME)
+    assert second.status_code == 200 and "3 lå der allerede" in second.text
+    assert _counts(_conn(client)) == after_first
+
+
+def test_submitting_nothing_shows_an_error_and_writes_nothing(client):
+    resp = client.post("/app/startpakke", data={}, headers=SAME)
+    assert resp.status_code == 400 and 'class="banner error"' in resp.text
+    assert 'name="vare"' in resp.text
+    assert _counts(_conn(client))["stock_items"] == 0
+
+
+def test_the_startpakke_ticks_what_is_already_on_stock(client):
+    stock.add_stock(_conn(client), [{"name": "Smør", "quantity": 1, "unit": "pakke", "location": "Køleskab"}],
+                    source="app")
+    checked = re.findall(r'name="vare" value="([^"]+)" checked', client.get("/app/startpakke", headers=AUTH).text)
+    assert checked == ["Smør"]
+
+
+def _tiles(text):
+    return re.findall(r'<a class="(zone[^"]*)" href="[^"]*">.*?<span class="zone-name">([^<]+)</span>', text, re.S)
+
+
+def test_an_empty_overview_points_to_the_startpakke(client):
+    text = client.get("/app/", headers=AUTH).text
+    link = re.search(r'<a class="button primary" href="([^"]+)">Åbn startpakken</a>', text)
+    assert link and _path("/app/", link.group(1)) == "/app/startpakke"
+    _fill(_conn(client))
+    assert "Åbn startpakken" not in client.get("/app/", headers=AUTH).text
+    assert "Åbn startpakken" not in client.get("/app/?kiosk=1", headers=AUTH).text
+
+
+def test_the_overview_shows_the_zones_in_focus_first(client):
+    assert _tiles(client.get("/app/", headers=AUTH).text) == [
+        ("zone", "Køleskab"), ("zone", "Fryser"), ("zone", "Skab"), ("zone", "Lager")]
+    starter.set_focus(_conn(client), "freezer")
+    assert _tiles(client.get("/app/", headers=AUTH).text) == [
+        ("zone", "Fryser"), ("zone quiet", "Køleskab"), ("zone quiet", "Skab"), ("zone quiet", "Lager")]
+
+
+def _last_slide(text):
+    return text.split('<section class="slide"')[-1].split("</section>")[0]
+
+
+def test_the_welcome_ends_with_the_focus_question(client):
+    text = client.get("/app/velkommen", headers=AUTH).text
+    slide = _last_slide(text)
+    assert "Hvad vil I holde styr på?" in slide
+    choices = re.findall(r'name="focus" value="(\w+)"\s*(checked)?', slide)
+    assert choices == [("freezer", ""), ("staples", "checked"), ("everything", "")]
+    assert re.search(r'<button type="submit" form="fokus"[^>]*>Kom i gang</button>', text)
+    action = re.search(r'<form id="fokus" method="post" action="([^"]+)"', slide).group(1)
+    resp = client.post(_path("/app/velkommen", action), data={"focus": "staples"}, headers=SAME,
+                       follow_redirects=False)
+    assert resp.headers["location"] == "/app/startpakke"
+    starter.set_focus(_conn(client), "freezer")
+    slide = _last_slide(client.get("/app/velkommen", headers=AUTH).text)
+    assert re.findall(r'value="(\w+)"\s*checked', slide) == ["freezer"]

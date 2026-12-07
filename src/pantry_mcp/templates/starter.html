@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% from "_macros.html" import empty %}
+{% block title %}Startpakke{% endblock %}
+{% block header %}
+<a class="square" href="./" aria-label="Til lageret">{{ icon("back") }}</a>
+<h1>Startpakke</h1>
+{% endblock %}
+{% block main %}
+{% macro row(o) %}
+<li>
+  <label class="row">
+    <input type="checkbox" name="vare" value="{{ o.name }}" {% if o.on_stock %}checked{% endif %}>
+    <span class="box" aria-hidden="true">{{ icon("check", 18) }}</span>
+    <span class="grow"><strong>{{ o.name }}</strong>{% if o.on_stock %}<small>På lager</small>{% endif %}</span>
+    <span class="mono">{{ o.quantity|num }} {{ o.unit }}</span>
+  </label>
+</li>
+{% endmacro %}
+
+{% if result %}
+<section class="flow-end">
+  {% include "art/done.svg" %}
+  <h2><span class="mono" data-count="{{ result.added }}">{{ result.added }}</span> {{ 'vare' if result.added == 1 else 'varer' }} lagt på lager</h2>
+  {% if result.on_stock %}<p class="muted">{{ result.on_stock }} lå der allerede.</p>{% endif %}
+  {% if result.baseline_added %}<p class="muted">{{ result.baseline_added }} {{ 'vare' if result.baseline_added == 1 else 'varer' }} kom på baselinen. Slipper de op, står de under Indkøb.</p>{% endif %}
+</section>
+{% if ambiguous %}
+<section class="group">
+  <h2>Passer på flere varer <span class="mono">{{ ambiguous|length }}</span></h2>
+  <p class="muted">Tilføj dem selv, og vælg den rigtige.</p>
+  <ul class="rows">
+    {% for name in ambiguous %}<li><span class="row"><strong class="grow">{{ name }}</strong></span></li>{% endfor %}
+  </ul>
+</section>
+{% endif %}
+<div class="stack">
+  <a class="button primary wide" href="./">Til lageret</a>
+  {% if ambiguous %}<a class="button wide" href="tilfoej">Tilføj</a>{% endif %}
+  <a class="button wide" href="indkoeb">Indkøb</a>
+</div>
+
+{% else %}
+<p class="lede">Sæt flueben ved det, I har hjemme. Det kommer på lager, og når det slipper op, står det under Indkøb.</p>
+<p class="flow-status">{% if focus_label %}I holder styr på: <b>{{ focus_label }}</b>.{% else %}I har ikke valgt, hvad I vil holde styr på.{% endif %} <a href="fokus">{{ "Skift" if focus_label else "Vælg" }}</a></p>
+{% if error %}<p class="banner error" role="alert">{{ error }}</p>{% endif %}
+{% if offer.sections or offer.variants %}
+<form method="post" action="startpakke">
+  {% for s in offer.sections %}
+  <section class="group">
+    <h2>{{ s.zone }} <span class="mono">{{ s['items']|length }}</span></h2>
+    <ul class="rows checklist have">{% for o in s['items'] %}{{ row(o) }}{% endfor %}</ul>
+  </section>
+  {% endfor %}
+  {% if offer.variants %}
+  <section class="group">
+    <h2>Tilvalg</h2>
+    {% for v in offer.variants %}
+    <details>
+      <summary>{{ v.title }}</summary>
+      <ul class="rows checklist have">{% for o in v['items'] %}{{ row(o) }}{% endfor %}</ul>
+    </details>
+    {% endfor %}
+  </section>
+  {% endif %}
+  <div class="stack"><button type="submit" class="primary wide">Læg på lager</button></div>
+</form>
+{% else %}
+{% call empty("empty", "Ingen zoner at fylde", "I har ingen zone til det, I holder styr på.") %}
+<a class="button primary" href="fokus">Skift</a>
+{% endcall %}
+{% endif %}
+{% endif %}
+{% endblock %}

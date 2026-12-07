@@ -38,7 +38,7 @@ from pantry_mcp import __version__, auth
 from pantry_mcp.auth import PantryOAuthProvider, bearer_ok
 from pantry_mcp.config import Settings
 from pantry_mcp.domain import Ambiguous, EventType, PantryError, Source
-from pantry_mcp.services import baseline, history, imports, matching, meals, off, stock
+from pantry_mcp.services import baseline, history, imports, matching, meals, off, starter, stock
 
 PREFIX = "/app"
 LOGIN = PREFIX + "/login"
@@ -357,6 +357,7 @@ def overview(request: Request, conn: Conn) -> HTMLResponse:
         soon=stock.get_expiring(conn, days=SOON_DAYS),
         shortage=len(baseline.get_shopping_suggestions(conn)),
         pending=_pending_count(conn),
+        focus_kinds=starter.focus_zones(starter.get_focus(conn)),
     )
 
 
@@ -366,9 +367,9 @@ def _pending_count(conn: sqlite3.Connection) -> int:
 
 
 @router.get("/velkommen")
-def welcome(request: Request) -> HTMLResponse:
+def welcome(request: Request, conn: Conn) -> HTMLResponse:
     """Introduktionen. `boot.js` sender første besøg hertil; den kan altid åbnes igen fra oversigten."""
-    return _page(request, "welcome.html", bare=True)
+    return _page(request, "welcome.html", bare=True, **_focus_choice(conn))
 
 
 @router.get("/zone/{location_id}")
@@ -711,6 +712,50 @@ def count_answer(
                      back=f"{PREFIX}/optaelling/{location_id}?done={done}")
     seen = ",".join(map(str, [*_done(done), item_id]))
     return _redirect(f"{PREFIX}/optaelling/{location_id}?done={seen}")
+
+
+# --- Kom i gang: fokus og startpakke -------------------------------------------------------
+# Fokus vælges på introduktionens sidste side eller på /fokus. Startpakken tilbyder kun zonetyper i
+# fokus, men lægger alt det på lager, der er sat flueben ved.
+
+
+def _focus_choice(conn: sqlite3.Connection) -> dict[str, Any]:
+    """Valgene til `_focus.html`. Uden gemt valg er "fryser og faste varer" valgt på forhånd."""
+    return {"focus": starter.get_focus(conn) or starter.Focus.STAPLES, "focus_labels": starter.FOCUS_LABELS}
+
+
+@router.get("/fokus")
+def focus_page(request: Request, conn: Conn) -> HTMLResponse:
+    return _page(request, "focus.html", **_focus_choice(conn))
+
+
+@router.post("/fokus", dependencies=writes)
+def focus_submit(request: Request, conn: Conn, focus: Annotated[str, Form()] = "") -> Response:
+    try:
+        starter.set_focus(conn, focus)
+    except PantryError as e:
+        return _page(request, "message.html", status=400, title="Ikke gemt", message=str(e), back=PREFIX + "/fokus")
+    return _redirect(PREFIX + "/startpakke")
+
+
+def _starter_page(request: Request, conn: sqlite3.Connection, *, status: int = 200, **context: Any) -> HTMLResponse:
+    focus = starter.get_focus(conn)
+    return _page(request, "starter.html", status=status, focus_label=starter.FOCUS_LABELS.get(focus), **context)
+
+
+@router.get("/startpakke")
+def starter_offer(request: Request, conn: Conn) -> HTMLResponse:
+    return _starter_page(request, conn, offer=starter.offer(conn))
+
+
+@router.post("/startpakke", dependencies=writes)
+def starter_apply(request: Request, conn: Conn, vare: Annotated[list[str] | None, Form()] = None) -> HTMLResponse:
+    try:
+        result = starter.apply(conn, vare or [], source=SRC)
+    except PantryError as e:
+        return _starter_page(request, conn, status=400, offer=starter.offer(conn), error=str(e))
+    ambiguous = [i["name"] for i in result["items"] if i["status"] == "ambiguous"]
+    return _starter_page(request, conn, result=result["counts"], ambiguous=ambiguous)
 
 
 # --- Historik ------------------------------------------------------------------------------
