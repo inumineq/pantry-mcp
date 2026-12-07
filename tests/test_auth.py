@@ -338,6 +338,65 @@ async def test_code_is_single_use_and_requires_the_pkce_verifier(oauth_settings)
     assert second.status_code == 400 and second.json()["error"] == "invalid_grant"
 
 
+# --- samtykkesiden og grænser på registrering (audit L10) ----------------------------------
+
+
+async def consent_page(http, redirect: str, client_name: str = "Claude") -> str:
+    client = (await http.post("/register", json={"redirect_uris": [redirect], "client_name": client_name,
+                                                 "grant_types": ["authorization_code"],
+                                                 "response_types": ["code"]})).json()
+    request_id = await start_login(http, client, pkce()[1], redirect)
+    return (await http.get("/login", params={"request": request_id})).text
+
+
+@pytest.mark.parametrize("redirect", ["https://claude.ai/api/mcp/auth_callback",
+                                      "https://claude.com/api/mcp/auth_callback"])
+async def test_consent_page_names_claude_as_the_receiver_without_a_warning(oauth_settings, redirect):
+    async with running(oauth_settings) as (_, http):
+        page = await consent_page(http, redirect)
+    assert f"<strong>{urlsplit(redirect).hostname}</strong>" in page
+    assert "Ukendt modtager" not in page
+
+
+@pytest.mark.parametrize("redirect", ["https://evil.example/cb", "https://claude.ai.evil.example/cb",
+                                      "https://evilclaude.ai/cb"])
+async def test_consent_page_warns_when_the_receiver_is_not_claude(oauth_settings, redirect):
+    """En fremmed kan registrere en klient, der kalder sig "Claude". Det er værten, der afgør, hvem der får adgang."""
+    async with running(oauth_settings) as (_, http):
+        page = await consent_page(http, redirect)
+    assert "Ukendt modtager" in page
+    assert f"<strong>{urlsplit(redirect).hostname}</strong>" in page
+    assert "<strong>Claude</strong>" not in page
+
+
+async def test_consent_page_explains_a_receiver_on_this_computer(oauth_settings):
+    async with running(oauth_settings) as (_, http):
+        page = await consent_page(http, REDIRECT, client_name="Claude Code")
+    assert "<strong>localhost</strong>" in page
+    assert "denne computer" in page
+
+
+async def test_registration_is_limited_per_sender(served):
+    body = {"redirect_uris": [REDIRECT], "grant_types": ["authorization_code"], "response_types": ["code"]}
+    async with served() as connect, connect() as http:
+        for _ in range(auth.MAX_REGISTRATIONS):
+            assert (await http.post("/register", json=body, headers=via(ATTACKER))).status_code == 201
+        assert (await http.post("/register", json=body, headers=via(ATTACKER))).status_code == 429
+        assert (await http.post("/register", json=body, headers=via(OWNER))).status_code == 201
+
+
+async def test_a_flood_of_login_requests_does_not_push_out_a_pending_login(oauth_settings):
+    async with running(oauth_settings) as (_, http):
+        owner = await start_login(http, await register(http), pkce()[1])
+        for _ in range(20):
+            flooder = await register(http)
+            for _ in range(5):
+                await http.get("/authorize", params={
+                    "response_type": "code", "client_id": flooder["client_id"], "redirect_uri": REDIRECT,
+                    "code_challenge": pkce()[1], "code_challenge_method": "S256", "state": "x"})
+        assert (await login(http, owner)).status_code == 303
+
+
 async def test_redirect_uri_must_match_exactly(oauth_settings):
     async with running(oauth_settings) as (_, http):
         client = await register(http)
