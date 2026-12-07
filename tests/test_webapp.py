@@ -276,7 +276,7 @@ def assert_logged_in(client, resp):
 def test_token_mode_requires_bearer_or_login_cookie(client):
     denied = client.get("/app/", follow_redirects=False)
     assert denied.status_code == 401
-    assert "login-linket" in denied.text
+    assert "invitation" in denied.text
     assert client.get("/app/", headers={"Authorization": "Bearer forkert"}).status_code == 401
     assert client.get("/app/", headers=AUTH).status_code == 200
 
@@ -421,13 +421,6 @@ def test_allowed_hosts_are_read_from_the_environment(monkeypatch):
     assert Settings.from_env().allowed_hosts == {"pantry.example.ts.net", "kiosk.local", "tablet.lan"}
     monkeypatch.delenv("PANTRY_ALLOWED_HOSTS")
     assert Settings.from_env().allowed_hosts == frozenset()
-
-
-def test_without_token_or_oauth_the_app_is_localhost_only(make_client):
-    client = make_client(token=None)
-    assert client.get("/app/").status_code == 200
-    assert client.get("/app/", headers={"Host": "evil.example"}).status_code == 403
-    assert client.get("/app/login", follow_redirects=False).headers["location"] == "/app/"
 
 
 @pytest.mark.parametrize("overrides", [

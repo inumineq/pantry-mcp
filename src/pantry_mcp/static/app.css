@@ -428,3 +428,9 @@ dialog.sheet.scanner:not([open]) { transform: none; opacity: 0; }
   .toast::after { animation-duration: var(--life, 5s) !important; }
   ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
 }
+
+/* adgang: opsætning, enheder og invitationer */
+.access .steps { margin: 4px 0; }
+.access input[readonly] { font-size: 13px; margin-top: 6px; }
+.qr-frame { justify-self: center; width: min(100%, 280px); background: #fff; border: 1px solid var(--ink); }
+.qr-frame svg { display: block; width: 100%; height: auto; shape-rendering: crispEdges; }

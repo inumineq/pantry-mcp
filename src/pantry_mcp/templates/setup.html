@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}Opsætning{% endblock %}
+{% block main %}
+<section class="solo access">
+{% if step == "code" %}
+  <h1>Sæt Pantry op</h1>
+  <p>Serveren har skrevet en engangskode i sin log, fx i <code class="mono">docker compose logs pantry</code>. Skriv den her.</p>
+  {% if error %}<p class="banner error" role="alert">{{ error }}</p>{% endif %}
+  <form class="form" method="post" action="{{ url_for('setup_submit').path }}" hx-boost="false">
+    <label>Engangskode
+      <input class="mono" name="code" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false"
+             placeholder="ABCD-EFGH-JKMN" required autofocus>
+    </label>
+    <button class="button primary wide" type="submit">Fortsæt</button>
+  </form>
+{% elif step == "password" %}
+  <h1>Vælg adgangskode</h1>
+  <p>Med adgangskoden logger I ind i appen og forbinder Claude. Den skal have mindst 16 tegn. Fire tilfældige ord er lette at huske.</p>
+  {% if error %}<p class="banner error" role="alert">{{ error }}</p>{% endif %}
+  <form class="form" method="post" action="{{ url_for('setup_submit').path }}" hx-boost="false">
+    <input type="hidden" name="code" value="{{ code }}">
+    <label>Adgangskode
+      <input type="password" name="password" autocomplete="new-password" minlength="16" required autofocus>
+    </label>
+    <label>Gentag adgangskoden
+      <input type="password" name="again" autocomplete="new-password" minlength="16" required>
+    </label>
+    <label>Navn på denne enhed
+      <input name="name" value="{{ name }}" maxlength="40" autocomplete="off">
+    </label>
+    <button class="button primary wide" type="submit">Gem og log ind</button>
+  </form>
+{% else %}
+  <h1>Pantry er klar</h1>
+  <p>Denne browser er logget ind som <b>{{ device }}</b>.</p>
+  <ol class="steps">
+    <li><b>Tilføj telefoner.</b> Under <a href="{{ url_for('devices_page').path }}">Enheder</a> laver du en QR-kode til hver telefon. Telefonen scanner den og er logget ind.</li>
+    <li><b>Forbind til Claude.</b>
+      {% if connector %}
+      Tilføj en custom connector under Connectors i Claudes indstillinger, og indsæt adressen:
+      <input class="mono" value="{{ connector }}" readonly aria-label="Adressen til connectoren">
+      Log ind med adgangskoden, du lige har valgt.
+      {% else %}
+      Claude på nettet og på mobilen kræver, at serveren har en offentlig adresse med HTTPS. Sæt
+      <code class="mono">PANTRY_PUBLIC_URL</code>, og genstart serveren. Så står adressen til connectoren her.
+      {% endif %}
+    </li>
+  </ol>
+  <a class="button primary wide" href="{{ url_for('overview').path }}">Til lageret</a>
+{% endif %}
+</section>
+{% endblock %}

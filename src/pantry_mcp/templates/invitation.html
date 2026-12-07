@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Invitation{% endblock %}
+{% block main %}
+<section class="solo access">
+  <h1>Velkommen til Pantry</h1>
+  <p>Du er inviteret til husstandens lager. Tryk Log ind, så husker telefonen dig.</p>
+  <form class="form" method="post" action="{{ url_for('invitation_redeem', code=request.path_params.code).path }}" hx-boost="false">
+    <label>Navn på denne telefon
+      <input name="name" value="{{ name }}" maxlength="40" autocomplete="off">
+    </label>
+    <button class="button primary wide" type="submit">Log ind</button>
+  </form>
+  <p class="hint">På iPhone: åbn invitationen i Safari, og log ind. Læg derefter appen på hjemmeskærmen, så er den logget ind dér også.</p>
+</section>
+{% endblock %}

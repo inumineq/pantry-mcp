@@ -33,6 +33,8 @@ dependencies = [
     "starlette>=1.6",
     "python-multipart>=0.0.18",
     "tzdata>=2024.1",
+    "segno>=1.6",
+    "markupsafe>=2.0",
 ]
 
 [project.urls]

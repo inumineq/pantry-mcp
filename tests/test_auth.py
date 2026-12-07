@@ -499,9 +499,7 @@ async def test_oauth_routes_do_not_exist_without_oauth_settings(settings):
 
 def test_oauth_settings_are_validated(settings):
     hashed = PasswordHash.from_plain(PASSWORD)
-    with pytest.raises(UnsafeConfig, match="både"):
-        check_settings(dataclasses.replace(settings, oauth_password=hashed))
-    with pytest.raises(UnsafeConfig, match="både"):
+    with pytest.raises(UnsafeConfig, match="kræver en adgangskode"):
         check_settings(dataclasses.replace(settings, public_url="https://pantry.example.ts.net"))
     with pytest.raises(UnsafeConfig, match="https"):
         check_settings(dataclasses.replace(settings, oauth_password=hashed, public_url="http://pantry.example"))

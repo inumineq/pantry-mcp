@@ -117,21 +117,11 @@ async def test_tool_calls_are_serialized_on_the_shared_connection(settings):
     assert not any(r.is_error for r in results)
 
 
-async def test_without_token_only_localhost_host_headers_are_accepted(settings):
-    local = dataclasses.replace(settings, token=None, host="127.0.0.1")
-    async with running(local) as (application, http):
-        assert (await http.get("/api/v1/x")).status_code == 404
-        assert (await http.get("/api/v1/x", headers={"Host": "localhost:8000"})).status_code == 404
-        assert (await http.get("/api/v1/x", headers={"Host": "evil.example"})).status_code == 403
-        assert (await http.get("/api/v1/x", headers={"Origin": "http://evil.example"})).status_code == 403
-        assert (await http.get("/healthz", headers={"Host": "evil.example"})).status_code == 200
-        async with mcp_client(application, None) as client:
-            await client.list_tools()
-
-
-@pytest.mark.parametrize("host", ["0.0.0.0", "::", "192.168.1.10", "localhost"])
-def test_refuses_to_start_without_token_unless_bound_to_loopback(settings, host):
-    unsafe = dataclasses.replace(settings, token=None, host=host)
+@pytest.mark.parametrize("host", ["127.0.0.1", "0.0.0.0", "::", "192.168.1.10", "localhost"])
+def test_a_password_alone_needs_a_token_or_a_public_url(settings, host, monkeypatch):
+    """Med en adgangskode i miljøet laver serveren ikke selv et token, og uden OAuth kan intet logge ind på /mcp."""
+    unsafe = dataclasses.replace(settings, token=None, host=host, oauth_password=PasswordHash.from_plain(STRONG))
+    monkeypatch.setattr(app_module.uvicorn, "run", lambda *a, **k: pytest.fail("serveren startede"))
     with pytest.raises(UnsafeConfig, match="PANTRY_TOKEN"):
         check_settings(unsafe)
     with pytest.raises(UnsafeConfig):
@@ -140,8 +130,7 @@ def test_refuses_to_start_without_token_unless_bound_to_loopback(settings, host)
         app_module.run(unsafe)
 
 
-def test_token_or_loopback_is_accepted(settings):
-    check_settings(dataclasses.replace(settings, token=None, host="127.0.0.1"))
+def test_a_strong_token_is_accepted_on_every_interface(settings):
     check_settings(dataclasses.replace(settings, token=STRONG, host="0.0.0.0"))
 
 

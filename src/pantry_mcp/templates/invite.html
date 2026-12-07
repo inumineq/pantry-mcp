@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Invitation{% endblock %}
+{% block header %}<a class="square" href="{{ url_for('devices_page').path }}" aria-label="Til enheder">{{ icon("back") }}</a><h1>Invitation</h1>{% endblock %}
+{% block main %}
+<section class="stack access">
+  <p>Scan koden med kameraet på <b>{{ invite.name }}</b>.</p>
+  <figure class="qr-frame">{{ qr }}</figure>
+  <p class="hint">Koden virker én gang og udløber om {{ minutes }} minutter. Brug Safari på iPhone.</p>
+  <label>Eller send linket i en besked, kun til den, det er til
+    <input class="mono" value="{{ link }}" readonly>
+  </label>
+  <a class="button wide" href="{{ url_for('devices_page').path }}">Færdig</a>
+</section>
+{% endblock %}

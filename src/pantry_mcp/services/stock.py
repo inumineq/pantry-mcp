@@ -15,6 +15,7 @@ from typing import Any
 
 from pantry_mcp import clock
 from pantry_mcp.domain import (
+    ACTOR,
     COARSE_AMOUNTS,
     CONFIRM_WINDOW_DAYS,
     Ambiguous,
@@ -387,7 +388,7 @@ def _log(
     conn.execute(
         """INSERT INTO stock_events (stock_item_id, type, delta, source, actor, reason, meta_json, created_at)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
-        (stock_item_id, str(event_type), _q(delta), str(source), actor, reason,
+        (stock_item_id, str(event_type), _q(delta), str(source), actor if actor is not None else ACTOR.get(), reason,
          json.dumps(meta, ensure_ascii=False) if meta else None, _now()),
     )
 

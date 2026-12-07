@@ -1,4 +1,9 @@
-"""Adgang: OAuth 2.1 med én bruger til `/mcp`, fælles bearer-tjek og nøglen bag appens login-cookie.
+"""Adgang: hemmelighederne, OAuth 2.1 med én bruger til `/mcp`, fælles bearer-tjek og appens login-cookie.
+
+Hemmelighederne er `PANTRY_TOKEN` (bearer til `/mcp` og `/api/v1`) og adgangskoden (appens login og
+OAuth-login, `PANTRY_OAUTH_PASSWORD`). Er ingen af dem sat i miljøet, laver serveren stærke værdier ved
+første start og gemmer dem i `access_secrets` (`resolve`). Adgangskoden er tilfældig, indtil nogen med
+engangskoden fra loggen har valgt en på opsætningssiden (`Setup`). Værdier i miljøet vinder altid.
 
 OAuth gør, at claude.ai og Claude Desktop kan forbinde som custom connector.
 
@@ -15,9 +20,9 @@ provider leverer lagringen i SQLite og login-trinnet:
 
 Udløb er Unix-sekunder fra `time.time()`, fordi SDK'et sammenligner med det. Ingen tokens logges.
 
-Fælles for API'et og appen: `bearer_ok` (statisk token eller OAuth-adgangstoken) og
-`PantryOAuthProvider.check_password` (adgangskoden med spærring efter for mange forkerte forsøg).
-Appens cookie er afledt af `app_session_key`, som `revoke_all` skifter.
+Fælles for API'et og appen: `bearer_ok` (statisk token eller OAuth-adgangstoken) og `Gate`
+(adgangskoden med spærring pr. afsender efter for mange forkerte forsøg). Appens enheder ligger i
+`pantry_mcp.devices`; ældre cookies er afledt af `app_session_key`. `revoke_all` logger alle ud.
 """
 
 import hashlib
@@ -28,9 +33,9 @@ import secrets
 import sqlite3
 import time
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import timedelta
-from typing import Any, Literal
+from typing import Any, Literal, Protocol
 
 import anyio
 from mcp.server.auth.provider import (
@@ -82,6 +87,8 @@ WRONG_MESSAGE = "Forkert adgangskode."
 
 
 PasswordCheck = Literal["ok", "wrong", "locked"]
+SETUP_ALPHABET = "ABCDEFGHJKMNPQRSTVWXYZ23456789"  # uden 0/O, 1/I/L og U, som er lette at forveksle
+SETUP_GROUPS = 3  # tre grupper af fire tegn: omkring 59 bit
 
 
 def _digest(value: str) -> str:
@@ -107,6 +114,30 @@ class SenderLimit:
     def add(self, sender: str | None) -> None:
         maxlen = self.limit if sender is not None else SHARED_FACTOR * self.limit
         self._events.setdefault(sender, deque(maxlen=maxlen)).append(time.time())
+
+
+class Secret(Protocol):
+    def verify(self, value: str) -> bool: ...
+
+
+class Gate:
+    """En hemmelighed bag en formular med spærring pr. afsender efter MAX_FAILURES forkerte forsøg.
+
+    Adgangskoden deles af appens login og OAuth-login, så de deler også spærringen. `secret` kan skiftes,
+    mens serveren kører (opsætningen sætter den rigtige adgangskode)."""
+
+    def __init__(self, secret: Secret) -> None:
+        self.secret = secret
+        self._failures = SenderLimit(MAX_FAILURES, FAILURE_WINDOW)
+
+    async def check(self, value: str, request: Request) -> PasswordCheck:
+        sender = login_sender(request)
+        if self._failures.full(sender):
+            return "locked"
+        if await anyio.to_thread.run_sync(self.secret.verify, value):
+            return "ok"
+        self._failures.add(sender)
+        return "wrong"
 
 
 class _RegistrationLimit:
@@ -151,7 +182,7 @@ class _Pending:
 class PantryOAuthProvider:
     """`OAuthAuthorizationServerProvider` for én bruger. Al databaseadgang sker under appens databaselås."""
 
-    def __init__(self, conn: sqlite3.Connection, lock: anyio.Lock, password: PasswordHash, public_url: str) -> None:
+    def __init__(self, conn: sqlite3.Connection, lock: anyio.Lock, password: Gate, public_url: str) -> None:
         self.conn = conn
         self.lock = lock
         self.password = password
@@ -170,7 +201,6 @@ class PantryOAuthProvider:
             f'Bearer resource_metadata="{build_resource_metadata_url(self.settings.resource_server_url)}"'
         )
         self._pending: dict[str, _Pending] = {}
-        self._failures = SenderLimit(MAX_FAILURES, FAILURE_WINDOW)
         self._routes = self._build_routes()
         self.open_paths = frozenset(r.path for r in self._routes)
 
@@ -271,7 +301,7 @@ class PantryOAuthProvider:
         pending = self._live_pending(request_id)
         if pending is None:
             return _page(_expired(), 400)
-        check = await self.check_password(password, request)
+        check = await self.password.check(password, request)
         del password
         if check == "locked":
             return _page(_form(request_id, pending, LOCKED_MESSAGE), 429)
@@ -297,16 +327,6 @@ class PantryOAuthProvider:
         if pending is None or pending.expires_at < time.time():
             return None
         return pending
-
-    async def check_password(self, password: str, request: Request) -> PasswordCheck:
-        """Tjek adgangskoden. Bruges af OAuth-login og appens login, så de deler spærringen pr. afsender."""
-        sender = login_sender(request)
-        if self._failures.full(sender):
-            return "locked"
-        if await anyio.to_thread.run_sync(self.password.verify, password):
-            return "ok"
-        self._failures.add(sender)
-        return "wrong"
 
     # --- koder og tokens -------------------------------------------------------------------
 
@@ -425,11 +445,67 @@ def login_sender(request: Request) -> str | None:
     return str(ipaddress.ip_network((ip, 64), strict=False)) if ip.version == 6 else str(ip)
 
 
-def build_oauth(settings: Settings, conn: sqlite3.Connection, lock: anyio.Lock) -> PantryOAuthProvider | None:
-    if not settings.oauth_enabled:
+def build_oauth(settings: Settings, conn: sqlite3.Connection, lock: anyio.Lock,
+                password: Gate | None) -> PantryOAuthProvider | None:
+    if password is None or settings.public_url is None:
         return None
-    assert settings.oauth_password is not None and settings.public_url is not None
-    return PantryOAuthProvider(conn, lock, settings.oauth_password, settings.public_url)
+    return PantryOAuthProvider(conn, lock, password, settings.public_url)
+
+
+# --- hemmeligheder uden .env og opsætningen ------------------------------------------------
+
+
+class Setup:
+    """Opsætningssiden efter første start uden .env. Åben, indtil nogen med engangskoden har valgt adgangskode.
+
+    Koden findes kun i hukommelsen og i loggen. Hver start laver en ny."""
+
+    def __init__(self) -> None:
+        chars = "".join(secrets.choice(SETUP_ALPHABET) for _ in range(4 * SETUP_GROUPS))
+        self.code = "-".join(chars[i:i + 4] for i in range(0, len(chars), 4))
+        self.gate = Gate(self)
+
+    def verify(self, typed: str) -> bool:
+        normalized = "".join(c for c in typed.upper() if c.isalnum())
+        return hmac.compare_digest(normalized.encode(), self.code.replace("-", "").encode())
+
+
+def resolve(conn: sqlite3.Connection, settings: Settings) -> tuple[Settings, Setup | None]:
+    """Udfyld token og adgangskode fra `access_secrets`, hvor miljøet ikke har dem.
+
+    Første start uden PANTRY_TOKEN og PANTRY_OAUTH_PASSWORD laver stærke værdier. En installation med
+    værdier i miljøet og uden række her er uændret. Opsætningen er åben, så længe adgangskoden kommer
+    herfra og endnu ikke er valgt, og appen bruger login."""
+    row = conn.execute("SELECT * FROM access_secrets WHERE id = 1").fetchone()
+    if row is None and settings.token is None and settings.oauth_password is None:
+        password = PasswordHash.from_plain(secrets.token_urlsafe(32))
+        conn.execute(
+            """INSERT INTO access_secrets (id, token, password_salt, password_digest, created_at)
+               VALUES (1, ?, ?, ?, ?)""",
+            (secrets.token_urlsafe(32), password.salt.hex(), password.digest.hex(), clock.iso(clock.now())),
+        )
+        row = conn.execute("SELECT * FROM access_secrets WHERE id = 1").fetchone()
+    if row is None:
+        return settings, None
+    stored = PasswordHash(bytes.fromhex(row["password_salt"]), bytes.fromhex(row["password_digest"]))
+    resolved = replace(settings, token=settings.token or row["token"],
+                                   oauth_password=settings.oauth_password or stored)
+    pending = row["setup_done_at"] is None and settings.oauth_password is None and settings.app_auth == "token"
+    return resolved, Setup() if pending else None
+
+
+def finish_setup(conn: sqlite3.Connection, password: PasswordHash) -> bool:
+    """Gem den valgte adgangskode og luk opsætningen for altid. False: en anden nåede det først."""
+    return conn.execute(
+        """UPDATE access_secrets SET password_salt = ?, password_digest = ?, setup_done_at = ?
+           WHERE id = 1 AND setup_done_at IS NULL""",
+        (password.salt.hex(), password.digest.hex(), clock.iso(clock.now())),
+    ).rowcount == 1
+
+
+def stored_token(conn: sqlite3.Connection) -> str | None:
+    row = conn.execute("SELECT token FROM access_secrets WHERE id = 1").fetchone()
+    return row["token"] if row else None
 
 
 # --- appens cookie-nøgle og tilbagekaldelse -----------------------------------------------
@@ -443,15 +519,17 @@ def app_session_key(conn: sqlite3.Connection) -> bytes:
 
 
 def revoke_all(conn: sqlite3.Connection) -> dict[str, int]:
-    """Slet alle OAuth-grants (tokens og koder), og skift appens cookie-nøgle, så alle logges ud.
+    """Slet alle OAuth-grants (tokens og koder), enheder og invitationer, og skift nøglen bag ældre cookies.
 
-    Virker også, mens serveren kører: den slår tokens og nøglen op ved hver request."""
+    Virker også, mens serveren kører: den slår tokens, enheder og nøglen op ved hver request."""
     with transaction(conn):
         counts = {
             "grants": conn.execute("SELECT COUNT(DISTINCT grant_id) FROM oauth_tokens").fetchone()[0],
             "access_tokens": conn.execute("DELETE FROM oauth_tokens WHERE kind = 'access'").rowcount,
             "refresh_tokens": conn.execute("DELETE FROM oauth_tokens WHERE kind = 'refresh'").rowcount,
             "codes": conn.execute("DELETE FROM oauth_codes").rowcount,
+            "devices": conn.execute("DELETE FROM access_devices").rowcount,
+            "invites": conn.execute("DELETE FROM access_invites").rowcount,
         }
         conn.execute(
             """INSERT INTO app_secret (id, session_key, created_at) VALUES (1, ?, ?)

@@ -4,16 +4,17 @@ Appen er et tyndt lag over `pantry_mcp.services`: hver side kalder services dire
 skrivninger bruger `source="app"`. Historikken læser hændelsesloggen via `services.history`.
 
 Adgang (`PANTRY_APP_AUTH`):
-- `token` (standard): samme regler som API'et. Bearer med `PANTRY_TOKEN` eller et OAuth-adgangstoken,
-  eller cookien fra `/app/login`. Login sker med linket `/app/login?token=…` eller, når OAuth er slået
-  til, med OAuth-adgangskoden i formularen på `/app/login` (samme spærring som OAuth-login). Uden
-  både token og OAuth gælder samme regel som for API'et: kun localhost.
+- `token` (standard): bearer med tokenet eller et OAuth-adgangstoken, eller en enheds cookie. En enhed
+  (`pantry_mcp.devices`) logger ind med adgangskoden på `/app/login`, med en invitation fra en anden
+  enhed eller på opsætningssiden efter første start uden .env. Enhedens navn bliver `actor` i
+  hændelsesloggen via `domain.ACTOR`, så alle skrivninger fra appen får det med uden at sende det videre.
 - `none`: åbent. Kun tilladt, når serveren lytter på 127.0.0.1 bag en proxy (Tailscale Serve), så
   adgangen til tailnettet er adgangskontrollen. Host skal være localhost eller en vært fra
   `PANTRY_ALLOWED_HOSTS`, ellers kunne en fremmed side bruge appen via DNS rebinding.
 
-Cookien er en HMAC af `PANTRY_TOKEN` med nøglen fra `auth.app_session_key`, så den hverken indeholder
-tokenet eller adgangskoden. Et nyt token eller `pantry-mcp revoke-all` (ny nøgle) logger alle ud.
+Ældre cookies fra login-linket `/app/login?token=…` er en HMAC af tokenet med nøglen fra
+`auth.app_session_key`. Linket virker stadig i en overgang, men giver ingen enhed. Et nyt token eller
+`pantry-mcp revoke-all` (ny nøgle, ingen enheder) logger alle ud.
 
 CSRF: alle POST, også login-formularen, kræver en `Origin` (eller `Referer`) fra samme vært. Cookien
 er desuden `HttpOnly` og `SameSite=Lax`. Siderne må ikke vises i en frame.
@@ -21,6 +22,7 @@ er desuden `HttpOnly` og `SameSite=Lax`. Siderne må ikke vises i en frame.
 
 import hashlib
 import hmac
+import io
 import math
 import sqlite3
 from collections.abc import AsyncIterator
@@ -30,19 +32,23 @@ from typing import Annotated, Any
 from urllib.parse import urlsplit
 
 import anyio
+import segno
 from fastapi import APIRouter, Depends, FastAPI, Form, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from markupsafe import Markup
 
-from pantry_mcp import __version__, auth
-from pantry_mcp.auth import PantryOAuthProvider, bearer_ok
-from pantry_mcp.config import Settings
-from pantry_mcp.domain import Ambiguous, EventType, PantryError, Source
+from pantry_mcp import __version__, auth, devices
+from pantry_mcp.auth import Gate, PantryOAuthProvider, Setup, bearer_ok
+from pantry_mcp.config import MIN_SECRET_LENGTH, PasswordHash, Settings
+from pantry_mcp.domain import ACTOR, Ambiguous, EventType, PantryError, Source
 from pantry_mcp.services import baseline, history, imports, matching, meals, off, stock
 
 PREFIX = "/app"
 LOGIN = PREFIX + "/login"
+SETUP = PREFIX + "/opsaetning"
+INVITATION = PREFIX + "/invitation"
 STATIC = "/static"
 AUTH_MODES = ("token", "none")
 LOOPBACK = "127.0.0.1"
@@ -125,28 +131,36 @@ def _oauth(request: Request) -> PantryOAuthProvider | None:
     return request.app.state.oauth
 
 
+def _password(request: Request) -> Gate | None:
+    return request.app.state.password
+
+
+def _setup(request: Request) -> Setup | None:
+    return request.app.state.setup
+
+
 def _open(request: Request) -> bool:
-    """Ingen login: `none`, eller hverken token eller OAuth (så gælder localhost-reglen i stedet)."""
-    return _settings(request).app_auth == "none" or (_settings(request).token is None and _oauth(request) is None)
+    return _settings(request).app_auth == "none"
 
 
-async def _session_value(request: Request) -> str:
-    """Cookiens værdi: HMAC af tokenet med appens nøgle. Nyt token eller ny nøgle logger alle ud."""
+async def _legacy_session(request: Request) -> str:
+    """Cookien fra login-linket: HMAC af tokenet med appens nøgle. Nyt token eller ny nøgle logger alle ud."""
     async with request.app.state.db_lock:
         key = auth.app_session_key(request.app.state.conn)
     token = _settings(request).token or ""
     return hmac.new(key, b"pantry-app-v1|" + token.encode(), hashlib.sha256).hexdigest()
 
 
-async def _session_ok(request: Request) -> bool:
-    cookie = request.cookies.get(COOKIE)
-    return bool(cookie) and hmac.compare_digest(cookie.encode(), (await _session_value(request)).encode())
-
-
-def _login_hint(request: Request) -> str:
-    if _oauth(request) is not None:
-        return "Log ind med Pantrys adgangskode."
-    return "Åbn login-linket (/app/login?token=…) på denne enhed én gang. Linket får du af den, der har sat Pantry op."
+def _login_hint(request: Request) -> tuple[str, str | None]:
+    """Beskeden og linket på siden "Log ind"."""
+    if _setup(request) is not None:
+        return ("Pantry er ikke sat op endnu. Den, der har startet serveren, finder engangskoden i serverens log.",
+                SETUP)
+    if _password(request) is not None:
+        return ("Log ind med Pantrys adgangskode, eller åbn en invitation fra en telefon, der allerede er logget "
+                "ind.", LOGIN)
+    return ("Åbn en invitation fra en telefon, der allerede er logget ind (Enheder). Den, der har sat Pantry op, "
+            "kan også lave en med pantry-mcp invite på serveren.", None)
 
 
 def _known_hosts(settings: Settings) -> set[str | None]:
@@ -165,17 +179,20 @@ async def require_access(request: Request) -> None:
             raise _Denied(403, "Ukendt adresse", f"Pantry svarer ikke på adressen {host}. Er det den rigtige "
                           f"adresse, så tilføj {host} til PANTRY_ALLOWED_HOSTS, og genstart serveren.")
         return
-    if settings.token is None and _oauth(request) is None:
-        from pantry_mcp.app import AccessGuard  # app importerer dette modul
-
-        if not AccessGuard._local(request.scope):
-            raise _Denied(403, "Ingen adgang", "Uden PANTRY_TOKEN og OAuth kan appen kun åbnes på serveren selv.")
-        return
     if await bearer_ok(request.headers.get("authorization"), settings.token, _oauth(request)):
         return
-    if await _session_ok(request):
-        return
-    raise _Denied(401, "Log ind", _login_hint(request), login=LOGIN if _oauth(request) is not None else None)
+    cookie = request.cookies.get(COOKIE)
+    if cookie:
+        async with request.app.state.db_lock:
+            device = devices.find(request.app.state.conn, cookie)
+        if device is not None:
+            request.state.device = device
+            ACTOR.set(device.name)
+            return
+        if hmac.compare_digest(cookie.encode(), (await _legacy_session(request)).encode()):
+            return
+    message, login = _login_hint(request)
+    raise _Denied(401, "Log ind", message, login=login)
 
 
 async def same_origin(request: Request) -> None:
@@ -332,42 +349,60 @@ def root() -> RedirectResponse:
 
 @public.get(LOGIN)
 async def login(request: Request, token: str = "") -> Response:
-    """`?token=` er login-linket. Uden token: formularen, når OAuth er slået til."""
+    """Formularen med adgangskoden. `?token=` er det gamle login-link, som virker i en overgang."""
     if _open(request):
         return _redirect(PREFIX + "/")
     if token:
         expected = _settings(request).token
         if expected is None or not hmac.compare_digest(token.encode(), expected.encode()):
             return _page(request, "message.html", status=401, title="Forkert login-link",
-                         message="Linket er forkert eller forældet. Bed om et nyt.", bare=True)
-        return await _logged_in(request)
-    if _oauth(request) is not None:
+                         message="Linket er forkert eller forældet. Bed om en invitation i stedet.", bare=True)
+        return _signed_in(request, _redirect(PREFIX + "/"), await _legacy_session(request))
+    if _setup(request) is not None:
+        return _redirect(SETUP)
+    if _password(request) is not None:
         return _page(request, "login.html", bare=True)
-    return _page(request, "message.html", status=401, title="Log ind", message=_login_hint(request),
-                 bare=True)
+    message, _ = _login_hint(request)
+    return _page(request, "message.html", status=401, title="Log ind", message=message, bare=True)
 
 
 @public.post(LOGIN, dependencies=writes)
-async def login_password(request: Request, password: Annotated[str, Form()] = "") -> Response:
-    """Formularen: OAuth-adgangskoden. Deler spærringen efter forkerte forsøg med OAuth-login."""
-    oauth = _oauth(request)
-    if _open(request) or oauth is None:
+async def login_password(request: Request, password: Annotated[str, Form()] = "",
+                         name: Annotated[str, Form()] = "") -> Response:
+    """Adgangskoden giver denne browser en enhed. Deler spærringen efter forkerte forsøg med OAuth-login."""
+    gate = _password(request)
+    if _open(request) or gate is None or _setup(request) is not None:
         return _redirect(LOGIN)
-    check = await oauth.check_password(password, request)
+    check = await gate.check(password, request)
     del password
     if check == "locked":
-        return _page(request, "login.html", status=429, error=auth.LOCKED_MESSAGE, bare=True)
+        return _page(request, "login.html", status=429, error=auth.LOCKED_MESSAGE, name=name, bare=True)
     if check == "wrong":
-        return _page(request, "login.html", status=401, error=auth.WRONG_MESSAGE, bare=True)
-    return await _logged_in(request)
+        return _page(request, "login.html", status=401, error=auth.WRONG_MESSAGE, name=name, bare=True)
+    async with request.app.state.db_lock:
+        cookie = devices.start_session(request.app.state.conn, devices.clean_name(name, _guess_device(request)))
+    return _signed_in(request, _redirect(PREFIX + "/"), cookie)
 
 
-async def _logged_in(request: Request) -> Response:
-    resp = _redirect(PREFIX + "/")  # Fjerner tokenet fra adresselinjen og historikken.
-    https = request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
-    resp.set_cookie(COOKIE, await _session_value(request), max_age=COOKIE_MAX_AGE, httponly=True,
-                    samesite="lax", secure=https, path=PREFIX)
+def _https(request: Request) -> bool:
+    return request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
+
+
+def _signed_in(request: Request, resp: Response, cookie: str) -> Response:
+    """Giv browseren login-cookien. Svaret er et redirect eller en side, så en hemmelighed i adressen forsvinder."""
+    resp.set_cookie(COOKIE, cookie, max_age=COOKIE_MAX_AGE, httponly=True, samesite="lax", secure=_https(request),
+                    path=PREFIX)
     return resp
+
+
+DEVICE_GUESSES = (("iPhone", "iPhone"), ("iPad", "iPad"), ("Android", "Android"), ("Macintosh", "Mac"),
+                  ("Windows", "Windows-pc"), ("Linux", "Linux"))
+
+
+def _guess_device(request: Request) -> str:
+    """Et navn til en enhed, der ikke selv har valgt et. Kan ses og tilbagekaldes under Enheder."""
+    agent = request.headers.get("user-agent", "")
+    return next((name for needle, name in DEVICE_GUESSES if needle in agent), "Ukendt enhed")
 
 
 # --- Oversigt og zone ----------------------------------------------------------------------
@@ -381,6 +416,7 @@ def overview(request: Request, conn: Conn) -> HTMLResponse:
         soon=stock.get_expiring(conn, days=SOON_DAYS),
         shortage=len(baseline.get_shopping_suggestions(conn)),
         pending=_pending_count(conn),
+        devices=not _open(request),
     )
 
 
@@ -754,6 +790,136 @@ def history_page(request: Request, conn: Conn) -> HTMLResponse:
     events = history.list_events(conn, limit=HISTORY_LIMIT)["events"]
     waste = history.waste_by_month(conn)
     rows = [{**e, "label": "Bekræftet" if e["reason"] == "bekræftet" else EVENT_LABELS.get(e["type"], e["type"]),
-             "source_label": SOURCE_LABELS.get(e["source"], e["source"])} for e in events]
+             "source_label": " · ".join(filter(None, (SOURCE_LABELS.get(e["source"], e["source"]), e["actor"])))}
+            for e in events]
     months = [{**w, "label": f"{meals.MONTHS[int(w['month'][5:7]) - 1]} {w['month'][:4]}"} for w in waste]
     return _page(request, "history.html", events=rows, waste=months)
+
+
+# --- Opsætning, enheder og invitationer ------------------------------------------------------
+# Opsætningen er åben efter første start uden .env, indtil nogen med engangskoden fra loggen har valgt
+# adgangskode. Derefter svarer siden 404 for altid. Invitationer er offentlige sider, fordi den nye
+# enhed endnu ikke er logget ind; koden i adressen er adgangen. En GET bruger aldrig invitationen, så et
+# linkeksempel i en besked ikke kan brænde den af.
+
+
+def _setup_closed(request: Request) -> HTMLResponse:
+    return _page(request, "message.html", status=404, title="Pantry er sat op",
+                 message="Opsætningen er færdig. Log ind med adgangskoden.", login=LOGIN, bare=True)
+
+
+def _password_problem(password: str, again: str) -> str | None:
+    if len(password) < MIN_SECRET_LENGTH:
+        return f"Adgangskoden skal have mindst {MIN_SECRET_LENGTH} tegn. Fire tilfældige ord er lette at huske."
+    if password != again:
+        return "De to adgangskoder er ikke ens."
+    return None
+
+
+@public.get(SETUP)
+def setup_page(request: Request) -> HTMLResponse:
+    if _setup(request) is None:
+        return _setup_closed(request)
+    return _page(request, "setup.html", step="code", bare=True)
+
+
+@public.post(SETUP, dependencies=writes)
+async def setup_submit(
+    request: Request,
+    code: Annotated[str, Form()] = "",
+    password: Annotated[str, Form()] = "",
+    again: Annotated[str, Form()] = "",
+    name: Annotated[str, Form()] = "",
+) -> Response:
+    """Trin 1 tjekker koden. Trin 2 sender koden igen sammen med adgangskoden og afslutter opsætningen."""
+    setup = _setup(request)
+    if setup is None:
+        return _setup_closed(request)
+    check = await setup.gate.check(code, request)
+    if check != "ok":
+        error = auth.LOCKED_MESSAGE if check == "locked" else "Koden passer ikke. Kopiér den fra serverens log."
+        return _page(request, "setup.html", status=429 if check == "locked" else 401, step="code", error=error,
+                     bare=True)
+    if not password:
+        return _page(request, "setup.html", step="password", code=code, name=_guess_device(request), bare=True)
+    problem = _password_problem(password, again)
+    if problem:
+        return _page(request, "setup.html", status=400, step="password", code=code, name=name, error=problem,
+                     bare=True)
+    hashed = await anyio.to_thread.run_sync(PasswordHash.from_plain, password)
+    del password, again
+    async with request.app.state.db_lock:
+        if not auth.finish_setup(request.app.state.conn, hashed):
+            return _setup_closed(request)
+        device = devices.clean_name(name, _guess_device(request))
+        cookie = devices.start_session(request.app.state.conn, device)
+    request.app.state.password.secret = hashed
+    request.app.state.setup = None
+    public_url = _settings(request).public_url
+    return _signed_in(request, _page(request, "setup.html", step="done", device=device,
+                                     connector=f"{public_url}/mcp" if public_url else None, bare=True), cookie)
+
+
+def _origin(request: Request) -> str:
+    """Adressen, en anden telefon skal bruge: PANTRY_PUBLIC_URL, ellers den, browseren selv har brugt."""
+    public_url = _settings(request).public_url
+    if public_url:
+        return public_url
+    return f"{'https' if _https(request) else 'http'}://{request.headers.get('host', '')}"
+
+
+def _qr_svg(text: str) -> Markup:
+    """QR-koden som SVG, sort på hvidt, så den også kan scannes, når appen er mørk."""
+    out = io.BytesIO()
+    segno.make(text, error="m").save(out, kind="svg", scale=1, border=4, dark="#000", light="#fff",
+                                     xmldecl=False, svgclass="qr", lineclass=None, omitsize=True,
+                                     title="QR-kode til invitationen")
+    return Markup(out.getvalue().decode())
+
+
+@router.get("/enheder")
+def devices_page(request: Request, conn: Conn) -> HTMLResponse:
+    current = getattr(request.state, "device", None)
+    return _page(request, "devices.html", devices=devices.list_devices(conn),
+                 current=current.id if current else None)
+
+
+@router.post("/enheder/invitation", dependencies=writes)
+def devices_invite(request: Request, conn: Conn, name: Annotated[str, Form()] = "") -> HTMLResponse:
+    """Siden med QR-koden. Koden vises kun her; databasen har kun dens hash."""
+    invite = devices.invite(conn, devices.clean_name(name, "Ny telefon"))
+    link = _origin(request) + request.url_for("invitation", code=invite.code).path
+    minutes = int(devices.INVITE_TTL.total_seconds() // 60)
+    return _page(request, "invite.html", invite=invite, link=link, qr=_qr_svg(link), minutes=minutes)
+
+
+@router.post("/enheder/{device_id}/fjern", dependencies=writes)
+def devices_revoke(request: Request, conn: Conn, device_id: int) -> Response:
+    devices.revoke(conn, device_id)
+    current = getattr(request.state, "device", None)
+    if current is not None and current.id == device_id:
+        return _redirect(LOGIN)
+    return _redirect(request.url_for("devices_page").path)
+
+
+@public.get(INVITATION + "/{code}")
+async def invitation(request: Request, code: str) -> HTMLResponse:
+    async with request.app.state.db_lock:
+        name = devices.invited_name(request.app.state.conn, code)
+    if name is None:
+        return _invitation_gone(request)
+    return _page(request, "invitation.html", name=name, bare=True)
+
+
+@public.post(INVITATION + "/{code}", dependencies=writes)
+async def invitation_redeem(request: Request, code: str, name: Annotated[str, Form()] = "") -> Response:
+    async with request.app.state.db_lock:
+        cookie = devices.redeem(request.app.state.conn, code, name)
+    if cookie is None:
+        return _invitation_gone(request)
+    return _signed_in(request, _redirect(PREFIX + "/"), cookie)
+
+
+def _invitation_gone(request: Request) -> HTMLResponse:
+    return _page(request, "message.html", status=410, title="Invitationen virker ikke",
+                 message="Den er brugt eller udløbet. Bed om en ny invitation.", bare=True)

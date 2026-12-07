@@ -60,8 +60,46 @@ def _revoke_all(settings: Settings, _: argparse.Namespace) -> None:
         conn.close()
     print(f"Slettet: {n['grants']} OAuth-logins ({n['access_tokens']} adgangstokens, "
           f"{n['refresh_tokens']} refresh-tokens) og {n['codes']} ubrugte login-koder.")
-    print("Appens cookie-nøgle er skiftet: alle er logget ud af appen.")
-    print("PANTRY_TOKEN virker stadig. Skift det, hvis det er sluppet ud.")
+    print(f"Slettet: {n['devices']} enheder og {n['invites']} ubrugte invitationer. Appens cookie-nøgle er skiftet.")
+    print("Alle er logget ud af appen. Tokenet og adgangskoden virker stadig. Skift dem, hvis de er sluppet ud.")
+
+
+def _invite(settings: Settings, args: argparse.Namespace) -> None:
+    import segno
+
+    from pantry_mcp import devices
+    from pantry_mcp.db import open_db
+    from pantry_mcp.webapp import INVITATION
+
+    base = (args.url or settings.public_url or "").rstrip("/")
+    if not base:
+        sys.exit("Fejl: Angiv adressen, telefonen åbner Pantry på, fx --url http://192.168.1.20:8000.")
+    conn = open_db(settings.db_path)
+    try:
+        invite = devices.invite(conn, devices.clean_name(args.name, "Ny telefon"))
+    finally:
+        conn.close()
+    link = f"{base}{INVITATION}/{invite.code}"
+    segno.make(link, error="m").terminal(compact=True)
+    print(link)
+    minutes = int(devices.INVITE_TTL.total_seconds() // 60)
+    print(f"Scan koden med telefonens kamera. Den virker én gang og udløber om {minutes} minutter.")
+
+
+def _token(settings: Settings, _: argparse.Namespace) -> None:
+    from pantry_mcp.auth import stored_token
+    from pantry_mcp.db import open_db
+
+    token = settings.token
+    if token is None:
+        conn = open_db(settings.db_path)
+        try:
+            token = stored_token(conn)
+        finally:
+            conn.close()
+    if token is None:
+        sys.exit("Fejl: Pantry har intet token. Start serveren én gang, eller sæt PANTRY_TOKEN.")
+    print(token)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -80,8 +118,16 @@ def build_parser() -> argparse.ArgumentParser:
     baseline.add_argument("--dry-run", action="store_true", help="Vis resultatet uden at gemme.")
     baseline.set_defaults(func=_import_baseline)
 
-    revoke = sub.add_parser("revoke-all", help="Log alle ud: slet OAuth-tokens og -koder, og skift appens nøgle.")
+    revoke = sub.add_parser("revoke-all", help="Log alle ud: slet OAuth-tokens, enheder og invitationer.")
     revoke.set_defaults(func=_revoke_all)
+
+    invite = sub.add_parser("invite", help="Lav en invitation til én telefon og vis den som QR-kode.")
+    invite.add_argument("--name", help="Telefonens navn i historikken, fx \"Annes iPhone\".")
+    invite.add_argument("--url", help="Adressen, telefonen åbner Pantry på. Standard: PANTRY_PUBLIC_URL.")
+    invite.set_defaults(func=_invite)
+
+    token = sub.add_parser("token", help="Vis tokenet til /mcp og /api/v1 (Authorization: Bearer).")
+    token.set_defaults(func=_token)
     return parser
 
 

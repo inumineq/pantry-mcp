@@ -1,5 +1,6 @@
 """Fælles domænetyper og svarformat. Alle arbejdspakker bruger disse; tilføj, men omdøb ikke."""
 
+from contextvars import ContextVar
 from enum import StrEnum
 from typing import Any
 
@@ -32,6 +33,10 @@ class Source(StrEnum):
     SCAN = "scan"
     ASSUMPTION = "assumption"
 
+
+# Hvem der handler i den aktuelle request, fx en enheds navn i Pantry-appen. Appen sætter det ved login-tjekket;
+# hændelsesloggen bruger det, når kaldet ikke selv angiver `actor`. Hver request har sin egen kontekst.
+ACTOR: ContextVar[str | None] = ContextVar("actor", default=None)
 
 # Dage før en vare vises som "ubekræftet", pr. zonetype.
 CONFIRM_WINDOW_DAYS: dict[LocationKind, int] = {
