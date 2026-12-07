@@ -379,12 +379,48 @@ def test_forged_cookie_is_refused(client):
 
 
 def test_none_mode_opens_the_app_but_not_the_api(make_client):
-    client = make_client(app_auth="none")
+    client = make_client(app_auth="none", allowed_hosts=frozenset({"pantry.example.ts.net"}))
     assert client.get("/app/").status_code == 200
     assert client.get("/app/indkoeb", headers=OTHER_HOST).status_code == 200
     assert client.get("/app/login", follow_redirects=False).headers["location"] == "/app/"
     assert client.post("/api/v1/x").status_code == 401
     assert client.post("/mcp").status_code == 401
+
+
+@pytest.mark.parametrize("host", ["evil.example:8000", "evil.example", "127.0.0.1.evil.example"])
+def test_none_mode_refuses_unknown_hosts_against_dns_rebinding(make_client, host):
+    """En side, der rebinder sit navn til 127.0.0.1, sender sin egen vært i Host (audit L1)."""
+    client = make_client(app_auth="none")
+    foreign = {"Host": host, "Origin": f"http://{host}"}
+    assert client.get("/app/", headers=foreign).status_code == 403
+    resp = client.post("/app/tilfoej", data={"name": "Rebind", "quantity": "1", "location": "1"},
+                       headers=foreign)
+    assert resp.status_code == 403
+    assert conn_of(client).execute("SELECT COUNT(*) FROM stock_items").fetchone()[0] == 0
+
+
+@pytest.mark.parametrize(("host", "overrides"), [
+    ("127.0.0.1:8000", {}),
+    ("localhost:8000", {}),
+    ("[::1]:8000", {}),
+    ("pantry.example.ts.net", {"allowed_hosts": frozenset({"pantry.example.ts.net", "kiosk.local"})}),
+    ("Kiosk.local:8000", {"allowed_hosts": frozenset({"pantry.example.ts.net", "kiosk.local"})}),
+])
+def test_none_mode_accepts_localhost_and_allowed_hosts(make_client, host, overrides):
+    client = make_client(app_auth="none", **overrides)
+    assert client.get("/app/", headers={"Host": host}).status_code == 200
+    resp = client.post("/app/tilfoej", data={"name": "Kaffe", "quantity": "1", "location": "1"},
+                       headers={"Host": host, "Origin": f"http://{host}"})
+    assert resp.status_code == 200
+
+
+def test_allowed_hosts_are_read_from_the_environment(monkeypatch):
+    from pantry_mcp.config import Settings
+
+    monkeypatch.setenv("PANTRY_ALLOWED_HOSTS", "pantry.example.ts.net, Kiosk.local  tablet.lan")
+    assert Settings.from_env().allowed_hosts == {"pantry.example.ts.net", "kiosk.local", "tablet.lan"}
+    monkeypatch.delenv("PANTRY_ALLOWED_HOSTS")
+    assert Settings.from_env().allowed_hosts == frozenset()
 
 
 def test_without_token_or_oauth_the_app_is_localhost_only(make_client):
