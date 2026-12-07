@@ -79,7 +79,7 @@ Start og tjek:
 
 ```bash
 docker compose up -d
-curl http://127.0.0.1:8000/healthz     # {"status":"ok","schema_version":1}
+curl http://127.0.0.1:8000/healthz     # {"status":"ok","schema_version":...}
 ```
 
 MCP-endpointet er `http://127.0.0.1:8000/mcp` og kræver headeren

@@ -3,7 +3,8 @@
 En lokal, selvhostet MCP-server, der holder styr på husstandens lager: køleskab, fryser,
 skabe og lager. Claude, Pantry-appen og andre MCP-servere læser og skriver de samme data.
 
-> Status: under udvikling. Fase 1 (kerne og MCP) er i gang.
+> Status: tidlig version (0.x). Lageret, MCP-værktøjerne, Pantry-appen og REST-API'et virker.
+> Værktøjer og formater kan stadig ændre sig mellem 0.x-versioner.
 
 ## Principper
 

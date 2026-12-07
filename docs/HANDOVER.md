@@ -123,8 +123,8 @@ Ejer: `src/pantry_mcp/app.py`, `src/pantry_mcp/cli.py`, `Dockerfile`, `.dockerig
 
 - `app.py`: `create_app(settings) -> FastAPI` og `run(settings)`. Monterer MCP Streamable HTTP
   på `/mcp` (`server.streamable_http_app()`; husk at køre session manager i appens lifespan).
-  `/healthz` svarer `{"status":"ok","schema_version":N}`. `/api/v1/` er en tom router, som
-  senere WP udfylder.
+  `/healthz` svarer `{"status":"ok","schema_version":N}`. REST-API'et `/api/v1` ligger i `api.py`
+  som tynde wrappers over de samme services som tools.
 - Auth: `/mcp` og `/api/v1/*` kræver `Authorization: Bearer $PANTRY_TOKEN`, når et token er
   sat. Uden token kun tilladt, hvis `host` er `127.0.0.1`. Ellers nægter `run` at starte med en
   klar besked. `/healthz` er åben. OAuth 2.1 kommer i fase 3.
@@ -155,7 +155,7 @@ MCP-klienten fra SDK'et.
 - `consume_stock` fejler ikke ved for lidt på lager. Svaret indeholder `consumed` og `shortfall`.
 - `stock_view(...)["available"]` = quantity − reserved (planlagte retter).
 - `matching.search_products(conn, query)` og `matching.match_tiers` til opslag uden oprettelse.
-- HTTP: `app.py` har en tom `/api/v1`-router og dependencyen `db_conn`, som holder databaselåsen.
+- HTTP: `app.py` har dependencyen `db_conn`, som holder databaselåsen. `/api/v1` ligger i `api.py`.
 
 ### WP3 · Import, baseline og indkøb
 

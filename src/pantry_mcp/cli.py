@@ -65,7 +65,11 @@ def _revoke_all(settings: Settings, _: argparse.Namespace) -> None:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="pantry-mcp", description="Lokal MCP-server til husstandens lager.")
+    parser = argparse.ArgumentParser(
+        prog="pantry-mcp",
+        description="Lokal MCP-server til husstandens lager. Uden kommando kører den MCP over stdio, som Claude "
+        "Desktop og Claude Code starter den.",
+    )
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     parser.set_defaults(func=_stdio)
     sub = parser.add_subparsers(dest="command", metavar="KOMMANDO")
