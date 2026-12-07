@@ -8,6 +8,7 @@ Passer enhederne ikke, sammenlignes antal, og resultatet markeres `uncertain`.
 `find_stock` og `draw` bruges også af madplanen (`services.meals`).
 """
 
+import math
 import sqlite3
 from typing import Any
 
@@ -198,7 +199,7 @@ def _validate(ingredients: list[dict[str, Any]]) -> list[dict[str, Any]]:
         if not name:
             raise PantryError("Hver ingrediens skal have et navn.")
         quantity = ing.get("quantity")
-        if quantity is not None and (isinstance(quantity, bool) or quantity <= 0):
-            raise PantryError(f"Mængden for '{name}' skal være større end 0.")
+        if quantity is not None and (isinstance(quantity, bool) or not math.isfinite(quantity) or quantity <= 0):
+            raise PantryError(f"Mængden for '{name}' skal være et tal større end 0.")
         out.append({**ing, "name": name, "quantity": None if quantity is None else float(quantity)})
     return out

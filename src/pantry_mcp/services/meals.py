@@ -18,6 +18,7 @@ Livsforløb:
 senere tilbagerulning altid lægger præcis det tilbage, der er trukket.
 """
 
+import math
 import sqlite3
 from collections import defaultdict
 from datetime import date, datetime, timedelta
@@ -125,8 +126,8 @@ def _parse_meal(meal: dict[str, Any]) -> dict[str, Any]:
         quantity = ing.get("quantity")
         if not ing_name:
             raise PantryError(f"En ingrediens i '{name}' mangler et navn.")
-        if quantity is not None and (isinstance(quantity, bool) or quantity <= 0):
-            raise PantryError(f"Mængden for '{ing_name}' i '{name}' skal være større end 0.")
+        if quantity is not None and (isinstance(quantity, bool) or not math.isfinite(quantity) or quantity <= 0):
+            raise PantryError(f"Mængden for '{ing_name}' i '{name}' skal være et tal større end 0.")
         ingredients.append({"name": ing_name, "quantity": None if quantity is None else float(quantity),
                             "unit": ing.get("unit")})
     return {"name": name, "date": day, "recipe_ref": meal.get("recipe_ref"), "ingredients": ingredients}
@@ -336,8 +337,8 @@ def confirm_consumption(
     if sum(given) > 1:
         raise PantryError("Angiv højst én af actual_quantity, remaining_quantity og rejected.")
     for value in (actual_quantity, remaining_quantity):
-        if value is not None and value < 0:
-            raise PantryError("Mængden kan ikke være negativ.")
+        if value is not None and (not math.isfinite(value) or value < 0):
+            raise PantryError("Mængden skal være et tal på 0 eller mere.")
 
     with transaction(conn, dry_run=dry_run):
         materialize_assumptions(conn)

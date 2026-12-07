@@ -7,6 +7,7 @@ ser ud (eller ville se ud) efter ændringen.
 """
 
 import json
+import math
 import re
 import sqlite3
 from datetime import date, datetime, timedelta
@@ -257,8 +258,8 @@ def adjust_stock(
     eller label_code). Et navn skal pege på præcis én vare. `confirm=False` retter mængden uden at
     bekræfte varen, fx når madplanen lægger noget tilbage, som ingen har set.
     """
-    if quantity < 0:
-        raise PantryError("Mængden kan ikke være negativ.")
+    if not math.isfinite(quantity) or quantity < 0:
+        raise PantryError("Mængden skal være et tal på 0 eller mere.")
     with transaction(conn, dry_run=dry_run):
         items = _resolve_items(conn, ref, location, active_only=False)
         if len(items) > 1:
@@ -295,7 +296,7 @@ def move_stock(
             raise PantryError(f"Varen ligger allerede i {dest['name']}.")
         src_kind = conn.execute("SELECT kind FROM locations WHERE id = ?", (item["location_id"],)).fetchone()[0]
         move_qty = float(item["quantity"]) if quantity is None else float(quantity)
-        if move_qty <= 0 or move_qty > item["quantity"] + _EPS:
+        if not 0 < move_qty <= item["quantity"] + _EPS:
             raise PantryError(f"Kan kun flytte mellem 0 og {_q(item['quantity'])} {item['unit']}.")
         best_before, estimated = _best_before_after_move(item, src_kind, dest["kind"])
         meta = {"from_location_id": item["location_id"], "to_location_id": dest["id"]}
@@ -426,8 +427,8 @@ def _parse_amount(amount: float | str) -> tuple[float | None, float]:
         except ValueError:
             words = ", ".join(COARSE_AMOUNTS)
             raise PantryError(f"Forstår ikke mængden '{amount}'. Brug et tal eller et af: {words}.") from None
-    if isinstance(amount, bool) or amount <= 0:
-        raise PantryError("Mængden skal være større end 0.")
+    if isinstance(amount, bool) or not math.isfinite(amount) or amount <= 0:
+        raise PantryError("Mængden skal være et tal større end 0.")
     return None, float(amount)
 
 
@@ -528,7 +529,8 @@ def _add_one(conn: sqlite3.Connection, item: dict[str, Any], *, source: str, act
     quantity = item.get("quantity")
     if not name:
         raise PantryError("Hver vare skal have et navn.")
-    if isinstance(quantity, bool) or not isinstance(quantity, int | float) or quantity <= 0:
+    if (isinstance(quantity, bool) or not isinstance(quantity, int | float) or not math.isfinite(quantity)
+            or quantity <= 0):
         raise PantryError(f"Mængden for '{name}' skal være et tal større end 0.")
     if item.get("location") is None:
         raise PantryError(f"Angiv en zone for '{name}'.")

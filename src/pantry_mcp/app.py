@@ -14,6 +14,7 @@ adgang til forbindelsen med én lås: MCP-kald via `serialize_db_access`, REST v
 
 import json
 import logging
+import math
 import sqlite3
 import sys
 import time
@@ -25,6 +26,9 @@ from urllib.parse import urlsplit
 import anyio
 import uvicorn
 from fastapi import FastAPI, Request
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from mcp.server.context import CallNext, HandlerResult, ServerRequestContext
 from mcp.server.mcpserver import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
@@ -212,6 +216,12 @@ class RequestLog:
 # --- App -----------------------------------------------------------------------------------
 
 
+async def validation_error(_: Request, exc: RequestValidationError) -> JSONResponse:
+    """FastAPI's 422-svar, men med nan og inf som tekst. JSON kan ikke bære dem, så standardsvaret giver 500."""
+    detail = jsonable_encoder(exc.errors(), custom_encoder={float: lambda x: x if math.isfinite(x) else str(x)})
+    return JSONResponse({"detail": detail}, status_code=422)
+
+
 def create_app(settings: Settings) -> FastAPI:
     check_settings(settings)
     server, ctx = build_server(settings)
@@ -248,6 +258,7 @@ def create_app(settings: Settings) -> FastAPI:
     from pantry_mcp.api import router as api_v1  # api.py importerer db_conn herfra
 
     app.include_router(api_v1)
+    app.add_exception_handler(RequestValidationError, validation_error)
     if oauth is not None:
         app.router.routes.extend(oauth.routes())
     app.state.oauth = oauth

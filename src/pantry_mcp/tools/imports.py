@@ -3,7 +3,7 @@
 from typing import Any, Literal
 
 from mcp.server.mcpserver import MCPServer
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, FiniteFloat
 
 from pantry_mcp.domain import ok
 from pantry_mcp.services import baseline, imports
@@ -12,7 +12,7 @@ from pantry_mcp.tools import Context, guarded
 
 class ImportLine(BaseModel):
     name: str = Field(description='Varens navn som i kilden, fx "Letmælk 1,5% øko.".')
-    quantity: float = Field(gt=0, description="Antal (typisk antal pakker).")
+    quantity: FiniteFloat = Field(gt=0, description="Antal (typisk antal pakker).")
     product_ref: str | None = Field(None, description="Kildens produkt-id. Bruges til at genkende varen næste gang.")
     ean: str | None = Field(None, description="Stregkode (EAN), hvis kendt.")
     unit: str | None = Field(None, description='Enhed. Standard: varens kendte enhed, ellers "pakke".')
@@ -66,7 +66,7 @@ def register(server: MCPServer, ctx: Context) -> None:
         baseline_id: int | None = None,
         name: str | None = None,
         category: str | None = None,
-        min_quantity: float | None = None,
+        min_quantity: FiniteFloat | None = None,
         unit: str | None = None,
         preferred_store: str | None = None,
         search_term: str | None = None,
