@@ -21,6 +21,22 @@ jobs:
 
   docker:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [linux/amd64, linux/arm64]
     steps:
       - uses: actions/checkout@v4
-      - run: docker build -t pantry-mcp:ci .
+      - uses: docker/setup-qemu-action@v3
+      - run: docker build --platform ${{ matrix.platform }} -t pantry-mcp:ci .
+      - name: Røgtest af /healthz
+        run: |
+          cid=$(docker run -d --platform ${{ matrix.platform }} \
+            -e PANTRY_TOKEN=ci -p 127.0.0.1::8000 pantry-mcp:ci)
+          trap '[ $? = 0 ] || docker logs "$cid"' EXIT
+          url="http://$(docker port "$cid" 8000)/healthz"
+          for _ in $(seq 120); do
+            body=$(curl -fs "$url") && break
+            sleep 1
+          done
+          jq -e 'select(.status == "ok")' <<<"$body"
