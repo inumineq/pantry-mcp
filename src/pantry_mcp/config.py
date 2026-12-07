@@ -9,7 +9,10 @@ from pathlib import Path
 
 
 def _default_db() -> Path:
-    base = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share"))
+    # XDG-specifikationen: en tom eller relativ sti er ugyldig og ignoreres.
+    base = Path(os.environ.get("XDG_DATA_HOME") or ".")
+    if not base.is_absolute():
+        base = Path.home() / ".local" / "share"
     return base / "pantry-mcp" / "pantry.db"
 
 
