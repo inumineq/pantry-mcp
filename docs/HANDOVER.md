@@ -19,7 +19,9 @@ stedet for at lave den.
    og pakkes med `@guarded`. `server.py` ændres ikke.
 4. **Tid.** Brug altid `pantry_mcp.clock.now()` / `today()` / `iso()`. Aldrig `datetime.now()`.
 5. **Svarformat.** Brug `domain.ok(...)`. Tvetydigt navn: `raise Ambiguous(query, candidates)`.
-   Forventet fejl: `raise PantryError("besked på dansk")`.
+   Forventet fejl: `raise PantryError("besked på dansk")`. Mængder i tools har typen
+   `tools.Quantity` eller `tools.PositiveQuantity`, som tager decimalkomma ("2,5"). `@guarded`
+   validerer selv argumenterne, så et forkert argument giver `status: error` på dansk.
 6. **Skrivende tools** tager `dry_run: bool = False` og returnerer de berørte varer efter
    ændringen (ved `dry_run` som de ville se ud). Ved `dry_run` skrives intet: kør i en
    transaktion og `ROLLBACK`, eller beregn uden at skrive.
