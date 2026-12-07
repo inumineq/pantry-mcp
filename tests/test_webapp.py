@@ -1,4 +1,5 @@
 import dataclasses
+import re
 from datetime import timedelta
 
 import pytest
@@ -570,6 +571,18 @@ def test_first_visit_script_is_left_out_of_kiosk_and_denied_pages(client):
     assert denied.status_code == 401 and "/static/boot.js" not in denied.text
     assert 'aria-label="Hovedmenu"' not in denied.text
     assert "pantry.onboarded" in client.get("/static/boot.js").text
+
+
+def test_pages_without_the_menu_are_entered_and_left_with_a_full_page_load(client):
+    """Boostet navigation skifter kun indholdet i <body>; `bare`, `kiosk` og meta refresh ville blive hængende."""
+    def body(path, headers=AUTH):
+        return re.search(r"<body[^>]*>", client.get(path, headers=headers).text).group(0)
+
+    assert 'hx-boost="true"' in body("/app/")
+    assert 'hx-boost="false"' in body("/app/velkommen")
+    assert 'hx-boost="false"' in body("/app/?kiosk=1")
+    assert 'hx-boost="false"' in body("/app/", headers={})  # 401-siden
+    assert '<a class="row" href="/app/velkommen" hx-boost="false">' in client.get("/app/", headers=AUTH).text
 
 
 def test_overview_counts_open_questions(client):
