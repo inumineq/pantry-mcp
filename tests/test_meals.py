@@ -1,3 +1,4 @@
+import math
 from datetime import date, datetime, timedelta
 
 import pytest
@@ -99,7 +100,8 @@ def test_register_dry_run_writes_nothing(conn, pantry):
 
 
 @pytest.mark.parametrize("dishes", [[], [{"name": "Shakshuka"}], [{"date": TUESDAY, "name": ""}],
-                                    [{"date": TUESDAY, "name": "X", "ingredients": [{"name": "æg", "quantity": 0}]}]])
+                                    *([{"date": TUESDAY, "name": "X", "ingredients": [{"name": "æg", "quantity": q}]}]
+                                      for q in (0, math.nan, math.inf))])
 def test_register_rejects_bad_input(conn, dishes):
     with pytest.raises(PantryError):
         meals.register_meal_plan(conn, "Uge", dishes)
@@ -322,7 +324,9 @@ def test_confirm_validates_arguments(conn, frozen_now, pantry):
     meal_id = conn.execute("SELECT id FROM meals").fetchone()[0]
     for kwargs in [{}, {"assumption_id": 1, "meal_id": meal_id}, {"meal_id": meal_id, "actual_quantity": 2},
                    {"assumption_id": 1, "actual_quantity": 2, "rejected": True},
-                   {"assumption_id": 1, "actual_quantity": -1}, {"assumption_id": 999}]:
+                   {"assumption_id": 1, "actual_quantity": -1}, {"assumption_id": 999},
+                   {"assumption_id": 1, "actual_quantity": math.nan},
+                   {"assumption_id": 1, "remaining_quantity": math.inf}]:
         with pytest.raises(PantryError):
             meals.confirm_consumption(conn, **kwargs)
 

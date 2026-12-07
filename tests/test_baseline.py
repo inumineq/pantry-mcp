@@ -55,6 +55,15 @@ def test_add_requires_quantity_and_unit(conn):
         manage(conn, "add", name="Letmælk")
 
 
+@pytest.mark.parametrize("bad", [float("nan"), float("inf")])
+def test_min_quantity_must_be_a_finite_number(conn, bad):
+    with pytest.raises(PantryError, match="min_quantity"):
+        manage(conn, "add", name="Letmælk", min_quantity=bad, unit="l")
+    with pytest.raises(PantryError, match="Række 2: min_quantity"):
+        baseline.import_baseline_csv(conn, f"name,min_quantity,unit\nRis,{bad},kg\n")
+    assert baseline.list_baseline(conn) == []
+
+
 def test_update_by_name_and_by_id(conn):
     b = manage(conn, "add", name="Letmælk", min_quantity=2, unit="l")["baseline"][0]
     assert manage(conn, "update", name="Letmælk", min_quantity=4)["baseline"][0]["min_quantity"] == 4

@@ -99,6 +99,8 @@ def test_check_recipe_rejects_bad_input(conn):
         recipes.check_recipe(conn, [])
     with pytest.raises(PantryError):
         recipes.check_recipe(conn, [{"name": "æg", "quantity": -1}])
+    with pytest.raises(PantryError):
+        recipes.check_recipe(conn, [{"name": "æg", "quantity": float("inf")}])
 
 
 # --- consume_recipe --------------------------------------------------------------

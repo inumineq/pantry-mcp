@@ -448,8 +448,9 @@ def test_add_with_an_ambiguous_name_offers_candidates(client):
     assert 'value="Letmælk øko"' in resp.text and 'value="Letmælk laktosefri"' in resp.text
 
 
-def test_add_rejects_bad_quantity(client):
-    resp = client.post("/app/tilfoej", headers=SAME, data={"name": "Æg", "quantity": "mange",
+@pytest.mark.parametrize("quantity", ["mange", "nan", "inf", "1e999"])
+def test_add_rejects_bad_quantity(client, quantity):
+    resp = client.post("/app/tilfoej", headers=SAME, data={"name": "Æg", "quantity": quantity,
                                                                   "location": "1"})
     assert resp.status_code == 400
     assert "ikke et tal" in resp.text
@@ -689,6 +690,15 @@ def test_count_other_amount(client):
     bolognese = items["Bolognese"]["id"]
     client.post(f"/app/optaelling/2/{bolognese}", data={"answer": "maengde", "quantity": "4"}, headers=SAME)
     assert stock.stock_view(conn_of(client), bolognese)["quantity"] == 4.0
+
+
+def test_count_rejects_a_quantity_that_is_not_a_number(client):
+    items = fill(conn_of(client))
+    bolognese = items["Bolognese"]["id"]
+    resp = client.post(f"/app/optaelling/2/{bolognese}", data={"answer": "maengde", "quantity": "nan"},
+                       headers=SAME)
+    assert resp.status_code == 400 and "ikke et tal" in resp.text
+    assert stock.stock_view(conn_of(client), bolognese)["quantity"] == 6.0
 
 
 def test_history_shows_events_and_waste_per_month(client):

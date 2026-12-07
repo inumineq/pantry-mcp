@@ -1,8 +1,10 @@
 import json
+import math
 import random
 from datetime import datetime, timedelta
 
 import pytest
+from mcp.server.mcpserver.exceptions import ToolError
 
 from pantry_mcp import clock
 from pantry_mcp.domain import Ambiguous, PantryError
@@ -81,7 +83,9 @@ def test_add_rejects_bad_input_and_writes_nothing(conn):
     before = snapshot(conn)
     for bad in [{"name": "Smør", "quantity": 0, "location": "køl"},
                 {"name": "Smør", "quantity": 1, "location": "garage"},
-                {"name": "Smør", "quantity": 1, "location": "køl", "best_before": "i morgen"}]:
+                {"name": "Smør", "quantity": 1, "location": "køl", "best_before": "i morgen"},
+                {"name": "Smør", "quantity": math.inf, "location": "køl"},
+                {"name": "Smør", "quantity": math.nan, "location": "køl"}]:
         with pytest.raises(PantryError):
             stock.add_stock(conn, [{"name": "Ost", "quantity": 1, "location": "køl"}, bad], source="mcp")
     assert snapshot(conn) == before
@@ -198,7 +202,7 @@ def test_writes_by_name_do_not_match_inside_other_words(conn, write):
     assert snapshot(conn) == before
 
 
-@pytest.mark.parametrize("amount", [0, -1, "lidt"])
+@pytest.mark.parametrize("amount", [0, -1, "lidt", "nan", "inf", "1e999", math.nan, math.inf])
 def test_consume_rejects_bad_amounts(conn, amount):
     add(conn, "Smør", 1, "køl")
     with pytest.raises(PantryError):
@@ -276,6 +280,18 @@ def test_move_rejects_same_zone_and_too_much(conn):
         stock.move_stock(conn, item["id"], "fryser")
     with pytest.raises(PantryError):
         stock.move_stock(conn, item["id"], "køl", quantity=7)
+
+
+@pytest.mark.parametrize("bad", [math.nan, math.inf])
+def test_adjust_move_and_discard_reject_non_finite_numbers(conn, bad):
+    item = add(conn, "Smør", 2, "køl")
+    before = snapshot(conn)
+    for write in (lambda: stock.adjust_stock(conn, item["id"], bad),
+                  lambda: stock.move_stock(conn, item["id"], "fryser", quantity=bad),
+                  lambda: stock.discard_stock(conn, item["id"], reason="mugnet", amount=bad)):
+        with pytest.raises(PantryError):
+            write()
+    assert snapshot(conn) == before
 
 
 def test_discard_logs_reason_and_marks_discarded(conn):
@@ -486,6 +502,17 @@ async def test_tool_adjust_move_discard(server, conn):
     assert [i["location"] for i in moved["items"]] == ["Fryser", "Køleskab"]
     gone = await call(server, "discard_stock", ref="bolognese", reason="for gammel", location="køl")
     assert gone["items"][0]["status"] == "discarded"
+
+
+async def test_tools_reject_non_finite_numbers(server, conn):
+    add(conn, "Smør", 2, "køl")
+    for name, args in [("add_stock", {"items": [{"name": "Mel", "quantity": math.inf, "location": "skab"}]}),
+                       ("consume_stock", {"ref": "smør", "amount": math.nan}),
+                       ("adjust_stock", {"ref": "smør", "quantity": math.nan}),
+                       ("move_stock", {"ref": "smør", "to_location": "fryser", "quantity": math.nan}),
+                       ("discard_stock", {"ref": "smør", "reason": "mugnet", "amount": math.inf})]:
+        with pytest.raises(ToolError, match="finite number"):
+            await server.call_tool(name, args)
 
 
 async def test_tool_errors_are_structured(server):
