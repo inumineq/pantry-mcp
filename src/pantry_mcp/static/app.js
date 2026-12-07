@@ -183,6 +183,22 @@
     if (document.visibilityState === "hidden") pending.forEach((entry) => entry.finish());
   });
 
+  // --- Et tryk sender én gang ----------------------------------------------------------------------
+  // HTMX stiller et tryk mere i kø, mens svaret er undervejs, og så bliver varen oprettet to gange.
+  // Knapperne er derfor slået fra imens.
+
+  const busy = (form, on) => form.querySelectorAll("button").forEach((button) => { button.disabled = on; });
+  document.addEventListener("htmx:beforeRequest", (event) => {
+    if (event.target instanceof HTMLFormElement) busy(event.target, true);
+  });
+  document.addEventListener("htmx:afterRequest", (event) => {
+    if (event.target instanceof HTMLFormElement) busy(event.target, false);
+  });
+  // Sender browseren selv, slås knapperne først fra bagefter, så den trykkede knaps værdi kommer med.
+  document.addEventListener("submit", (event) => {
+    setTimeout(() => { if (!event.defaultPrevented) busy(event.target, true); });
+  });
+
   // --- Swipe til venstre på en vare = Brugt -------------------------------------------------------
 
   let swipe = null;
