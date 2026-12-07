@@ -328,6 +328,8 @@ main .item-sheet { padding-top: 4px; }
 dialog.sheet.scanner { transition: opacity .2s, overlay .2s allow-discrete, display .2s allow-discrete; }
 dialog.sheet.scanner:not([open]) { transform: none; opacity: 0; }
 @starting-style { dialog.sheet.scanner[open] { transform: none; opacity: 0; } }
+/* Scanneren har intet trækhåndtag: et træk flytter arket med transform og gør videoen sort. */
+dialog.sheet.scanner { padding-top: 16px; }
 .viewfinder { position: relative; aspect-ratio: 4 / 3; background: var(--void); border: 1px solid var(--ink); overflow: hidden; }
 .viewfinder video { width: 100%; height: 100%; object-fit: cover; display: block; transform: translateZ(0); }
 .reticle { position: absolute; inset: 22% 9%; transition: inset .28s var(--out); }
