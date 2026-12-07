@@ -122,9 +122,10 @@
       throw new DOMException("Scanneren blev lukket", "AbortError");
     }
     mine.stream = stream;
-    video.srcObject = stream;
     video.setAttribute("playsinline", "");
+    video.setAttribute("autoplay", "");
     video.muted = true;
+    video.srcObject = stream;
     await video.play();
     const track = stream.getVideoTracks()[0];
     const caps = track.getCapabilities?.() || {};
@@ -132,6 +133,19 @@
       track.applyConstraints({ advanced: [{ focusMode: "continuous" }] }).catch(() => {});
     }
     return { track, caps };
+  }
+
+  /** `?scanner=debug`: viser motor, videoens størrelse og tilstand og kameraets indstillinger, så en
+   *  fejl på en telefon kan aflæses på et skærmbillede. */
+  function debugReadout(mine, engine, video, status) {
+    const tick = () => {
+      if (!mine.running) return;
+      const s = mine.track?.getSettings?.() || {};
+      status.textContent = `${engine.name} · video ${video.videoWidth}×${video.videoHeight} · ready ${video.readyState} · ` +
+        `paused ${video.paused} · spor ${mine.track?.readyState} ${s.width || "?"}×${s.height || "?"} ${s.facingMode || ""}`;
+      setTimeout(tick, 500);
+    };
+    tick();
   }
 
   function stop() {
@@ -212,6 +226,7 @@
       const zoom = $("[data-scan-zoom]", box);
       zoom.hidden = !(camera.caps.zoom && camera.caps.zoom.max >= 2);
       zoom.setAttribute("aria-pressed", "false");
+      if (new URLSearchParams(location.search).get("scanner") === "debug") debugReadout(mine, engine, video, status);
       loop(mine, engine, video);
     } catch (error) {
       if (session !== mine) return;

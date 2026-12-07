@@ -295,7 +295,7 @@ details > :not(summary) { margin-bottom: 14px; }
 /* ark nedefra */
 dialog.sheet { position: fixed; inset: auto 0 0 0; margin: 0 auto; width: 100%; max-width: 560px; max-height: 92dvh; border: 0;
                border-top: 1px solid var(--ink); background: var(--paper); color: var(--ink); padding: 0 16px calc(20px + var(--safe-b));
-               overflow-y: auto; overscroll-behavior: contain; transform: translateY(0);
+               overflow-y: auto; overscroll-behavior: contain; transform: none;
                transition: transform .34s var(--out), overlay .34s allow-discrete, display .34s allow-discrete; }
 dialog.sheet:not([open]) { transform: translateY(100%); }
 @starting-style { dialog.sheet[open] { transform: translateY(100%); } }
@@ -320,9 +320,11 @@ dialog.sheet:not([open])::backdrop { opacity: 0; }
 main .item-sheet { padding-top: 4px; }
 
 /* scanner */
+/* WebKit (alle browsere på iPhone) tegner ikke kameraets <video> inde i et ark med transform:
+   strømmen kører, men billedet er sort. Det åbne ark har derfor transform: none, og videoen får sit eget lag. */
 .scanner .sheet-head { align-items: center; margin-bottom: 12px; }
 .viewfinder { position: relative; aspect-ratio: 4 / 3; background: var(--void); border: 1px solid var(--ink); overflow: hidden; }
-.viewfinder video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.viewfinder video { width: 100%; height: 100%; object-fit: cover; display: block; transform: translateZ(0); }
 .reticle { position: absolute; inset: 22% 9%; transition: inset .28s var(--out); }
 .reticle i { position: absolute; width: 26px; height: 26px; border: 3px solid var(--label); transition: border-color .2s; }
 .reticle i:nth-child(1) { top: 0; left: 0; border-right: 0; border-bottom: 0; }
