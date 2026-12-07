@@ -47,6 +47,7 @@ AUTH_MODES = ("token", "none")
 LOOPBACK = "127.0.0.1"
 COOKIE = "pantry_app"
 COOKIE_MAX_AGE = 400 * 24 * 3600  # browsere giver højst 400 dage
+DEFAULT_PORTS = {"http": 80, "https": 443}
 SOON_DAYS = 3
 HISTORY_LIMIT = 100
 DISCARD_REASONS = ("Udløbet", "Blev dårlig", "For meget")
@@ -164,12 +165,21 @@ async def require_access(request: Request) -> None:
 
 
 async def same_origin(request: Request) -> None:
-    """CSRF-værn: en POST skal komme fra en side på samme vært."""
-    origin = request.headers.get("origin") or request.headers.get("referer")
-    hosts = {h for h in (request.headers.get("host"), request.headers.get("x-forwarded-host")) if h}
-    netloc = urlsplit(origin).netloc if origin and origin != "null" else ""
-    if not netloc or netloc not in hosts:
+    """CSRF-værn: en POST skal komme fra en side på samme vært. `vært:443` og `vært` er den samme over https."""
+    origin = urlsplit(request.headers.get("origin") or request.headers.get("referer") or "")
+    default = DEFAULT_PORTS.get(origin.scheme)
+    hosts = (request.headers.get("host"), request.headers.get("x-forwarded-host"))
+    if default is None or not origin.hostname or _host_port(origin.netloc, default) not in {
+            _host_port(h, default) for h in hosts if h}:
         raise _Denied(403, "Afvist", "Handlingen kom ikke fra appen selv og er ikke udført.")
+
+
+def _host_port(netloc: str, default: int) -> tuple[str | None, int | None]:
+    parts = urlsplit("//" + netloc)
+    try:
+        return parts.hostname, parts.port or default
+    except ValueError:
+        return None, None
 
 
 async def _denied(request: Request, exc: Exception) -> Response:
