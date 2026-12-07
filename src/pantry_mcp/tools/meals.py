@@ -67,7 +67,8 @@ def register(server: MCPServer, ctx: Context) -> None:
         Brug den, når I er blevet enige om en madplan i samtalen. Hver ret har dato, navn og
         ingredienser med mængder. Svaret viser pr. ret, hvad der mangler (`missing`): brug det til
         indkøbslisten. Når en ret er passeret, antager Pantry, at den blev lavet, trækker varerne fra
-        og spørger bagefter via get_pending_confirmations."""
+        og spørger bagefter via get_pending_confirmations. Et nyt kald med samme titel og datoer
+        gemmer intet, men svarer med den gemte plan og `already_registered=true`."""
         meal_plan.materialize_assumptions(conn)
         return ok(**meal_plan.register_meal_plan(conn, title, _dump(meals), dry_run=dry_run))
 

@@ -6,7 +6,8 @@ og spørger bagefter kort, hvor meget der faktisk blev brugt.
 
 Livsforløb:
 - `register_meal_plan` gemmer retterne og reserverer varer: én `meal_ingredients`-række pr.
-  reserveret lagervare (plus en række uden vare for det, der mangler).
+  reserveret lagervare (plus en række uden vare for det, der mangler). En plan med samme titel og
+  datoer gemmes kun én gang, så et gentaget kald ikke trækker forbruget fra to gange.
 - `materialize_assumptions` tager planlagte retter med `date < today`, trækker fra og opretter
   `consumption_assumptions` (`pending`). Retten får status `cooked`; det frigiver reservationen og
   gør funktionen idempotent. Antagelser, der har ventet `AUTO_CONFIRM_DAYS`, bliver `confirmed`.
@@ -68,38 +69,57 @@ def register_meal_plan(
     Reservationen tager kun det ledige (`available`) og fordeler sig over flere varer, hvis det
     kræves. Det, der ikke kan reserveres, står i rettens `missing`. Basisvarer og ingredienser uden
     mængde gemmes uden reservation.
+
+    Idempotent: findes en plan med samme titel og datoer, som har en ret, der ikke er sprunget over,
+    gemmes intet. Svaret er den gemte plan med `already_registered=True` og en `message`.
     """
     if not title or not title.strip():
         raise PantryError("Madplanen skal have en titel.")
     if not meals:
         raise PantryError("Madplanen har ingen retter.")
+    title = title.strip()
     parsed = [_parse_meal(m) for m in meals]
-    dates = [m["date"] for m in parsed]
+    start, end = min(m["date"] for m in parsed), max(m["date"] for m in parsed)
     with transaction(conn, dry_run=dry_run):
-        plan_id = conn.execute(
-            "INSERT INTO meal_plans (title, start_date, end_date, source, created_at) VALUES (?, ?, ?, ?, ?)",
-            (title.strip(), min(dates), max(dates), source, clock.iso(clock.now())),
-        ).lastrowid
-        meal_ids, missing = [], {}
-        for meal in parsed:
-            meal_id = conn.execute("INSERT INTO meals (meal_plan_id, date, name, recipe_ref) VALUES (?, ?, ?, ?)",
-                                   (plan_id, meal["date"], meal["name"], meal.get("recipe_ref"))).lastrowid
-            meal_ids.append(meal_id)
-            missing[meal_id] = [m for ing in meal["ingredients"] if (m := _reserve(conn, meal_id, ing))]
-        views = [{**meal_view(conn, mid), "missing": missing[mid]} for mid in meal_ids]
-    return {"meal_plan_id": plan_id, "title": title.strip(), "meals": views, "dry_run": dry_run}
+        saved = conn.execute(
+            """SELECT id FROM meal_plans p WHERE title = ? AND start_date = ? AND end_date = ?
+               AND EXISTS (SELECT 1 FROM meals m WHERE m.meal_plan_id = p.id AND m.status != 'skipped')""",
+            (title, start, end),
+        ).fetchone()
+        if saved:
+            plan_id = saved["id"]
+        else:
+            plan_id = conn.execute(
+                "INSERT INTO meal_plans (title, start_date, end_date, source, created_at) VALUES (?, ?, ?, ?, ?)",
+                (title, start, end, source, clock.iso(clock.now())),
+            ).lastrowid
+            for meal in parsed:
+                meal_id = conn.execute("INSERT INTO meals (meal_plan_id, date, name, recipe_ref) VALUES (?, ?, ?, ?)",
+                                       (plan_id, meal["date"], meal["name"], meal.get("recipe_ref"))).lastrowid
+                for ing in meal["ingredients"]:
+                    _reserve(conn, meal_id, ing)
+        meal_ids = [r["id"] for r in conn.execute("SELECT id FROM meals WHERE meal_plan_id = ? ORDER BY id",
+                                                  (plan_id,))]
+        views = [{**meal_view(conn, mid), "missing": _missing(conn, mid)} for mid in meal_ids]
+    result = {"meal_plan_id": plan_id, "title": title, "meals": views, "dry_run": dry_run,
+              "already_registered": saved is not None}
+    if saved:
+        result["message"] = (f"Madplanen '{title}' ({start} til {end}) er allerede gemt med id {plan_id}, så intet er "
+                             "gemt igen. Skal den erstattes, så sæt dens retter til skipped med mark_meal, og gem "
+                             "den nye bagefter.")
+    return result
 
 
-def _reserve(conn: sqlite3.Connection, meal_id: int, ing: dict[str, Any]) -> dict[str, Any] | None:
-    """Skriv rækkerne for én ingrediens. Returnerer det, der mangler, eller None."""
+def _reserve(conn: sqlite3.Connection, meal_id: int, ing: dict[str, Any]) -> None:
+    """Skriv rækkerne for én ingrediens: en pr. reserveret vare og en uden vare for det, der mangler."""
     name, quantity, unit = ing["name"], ing.get("quantity"), ing.get("unit")
     product_id, items, _ = find_stock(conn, name)
     insert = ("INSERT INTO meal_ingredients (meal_id, product_id, name, planned_quantity, unit, stock_item_id)"
               " VALUES (?, ?, ?, ?, ?, ?)")
     if is_staple(name) or quantity is None:
         conn.execute(insert, (meal_id, product_id, name, quantity or 0, unit or "stk", None))
-        return None
-    takes, taken, uncertain = draw(items, quantity, unit, field="available")
+        return
+    takes, taken, _ = draw(items, quantity, unit, field="available")
     for item, amount in takes:
         # Gemmes i varens enhed, så `reserved` i stock_view summerer rigtigt. Kunne enheden ikke
         # omregnes, er der talt antal (samme tal); opskriftens enhed beholdes, så usikkerheden følger med.
@@ -108,8 +128,19 @@ def _reserve(conn: sqlite3.Connection, meal_id: int, ing: dict[str, Any]) -> dic
     short = q(quantity - taken)
     if short > _EPS:
         conn.execute(insert, (meal_id, product_id, name, short, unit or "stk", None))
-        return {"name": name, "missing": short, "unit": unit or "stk", "uncertain": uncertain}
-    return None
+
+
+def _missing(conn: sqlite3.Connection, meal_id: int) -> list[dict[str, Any]]:
+    """Rettens ingredienser uden reservation. `uncertain`: en del er reserveret i en enhed, der ikke kunne
+    omregnes, så der er talt antal."""
+    rows = conn.execute(
+        """SELECT mi.name, mi.planned_quantity, mi.unit, mi.stock_item_id, s.unit AS item_unit
+           FROM meal_ingredients mi LEFT JOIN stock_items s ON s.id = mi.stock_item_id
+           WHERE mi.meal_id = ? ORDER BY mi.id""", (meal_id,)).fetchall()
+    counted = {r["name"] for r in rows if r["stock_item_id"] and unit_factor(r["unit"], r["item_unit"]) is None}
+    return [{"name": r["name"], "missing": float(r["planned_quantity"]), "unit": r["unit"],
+             "uncertain": r["name"] in counted}
+            for r in rows if r["stock_item_id"] is None and r["planned_quantity"] > _EPS and not is_staple(r["name"])]
 
 
 def _parse_meal(meal: dict[str, Any]) -> dict[str, Any]:

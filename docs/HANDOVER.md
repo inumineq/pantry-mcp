@@ -187,7 +187,10 @@ Ejer: `services/recipes.py`, `services/meals.py`, `tools/meals.py`, `tests/test_
 - `consume_recipe(ingredients, dry_run=True)`: trækker fra via `consume_stock`. Basisvarer
   (salt, peber, olie, vand) springes over.
 - `register_meal_plan(title, meals[{date, name, recipe_ref?, ingredients[]}])`: gemmer og
-  reserverer (`meal_ingredients.stock_item_id`).
+  reserverer (`meal_ingredients.stock_item_id`). Idempotent: findes en plan med samme titel og
+  datoer, som har en ret, der ikke er sprunget over, gemmes intet, og svaret er den gemte plan med
+  `already_registered=true` og en `message`. Skal planen erstattes, sættes dens retter først til
+  `skipped`.
 - `materialize_assumptions(conn)`: for retter med `date < today` og status `planned` oprettes
   `consumption_assumptions` (`pending`), og lageret trækkes fra med `source='assumption'`. Ubesvarede antagelser
   ældre end `AUTO_CONFIRM_DAYS` bliver `confirmed`. Den er idempotent og kaldes i starten af alle
