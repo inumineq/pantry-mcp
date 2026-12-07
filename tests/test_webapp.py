@@ -323,13 +323,12 @@ def test_password_login_requires_same_origin(make_client, headers):
     assert resp.status_code == 403 and webapp.COOKIE not in resp.cookies
 
 
-def test_password_login_shares_the_lockout_with_oauth_login(make_client):
+def test_password_login_is_locked_after_repeated_failures(make_client):
     client = with_oauth(make_client, token=None)
     for _ in range(auth.MAX_FAILURES):
         assert password_login(client, "forkert").status_code == 401
     locked = password_login(client)  # selv den rigtige adgangskode afvises nu
     assert locked.status_code == 429 and webapp.COOKIE not in locked.cookies
-    assert client.app.state.oauth._locked_out()  # samme spærring som OAuth's /login
 
 
 def test_both_token_and_oauth_accept_every_way_in(make_client):
@@ -372,12 +371,6 @@ def test_none_mode_opens_the_app_but_not_the_api(make_client):
     assert client.post("/mcp").status_code == 401
 
 
-def test_none_mode_with_oauth_still_keeps_the_api_closed(make_client):
-    client = with_oauth(make_client, app_auth="none")
-    assert client.get("/app/").status_code == 200
-    assert client.get("/api/v1/locations").status_code == 401
-
-
 def test_without_token_or_oauth_the_app_is_localhost_only(make_client):
     client = make_client(token=None)
     assert client.get("/app/").status_code == 200
@@ -392,6 +385,14 @@ def test_without_token_or_oauth_the_app_is_localhost_only(make_client):
 def test_unsafe_app_settings_are_refused(settings, overrides):
     with pytest.raises(UnsafeConfig, match="PANTRY_APP_AUTH"):
         check_settings(dataclasses.replace(settings, **overrides))
+
+
+def test_none_mode_is_refused_when_the_server_is_public(settings):
+    """Funnel-opsætningen fra claude-ai.md på 127.0.0.1 ville ellers åbne appen for hele internettet."""
+    public = dataclasses.replace(settings, app_auth="none", oauth_password=PasswordHash.from_plain(PASSWORD),
+                                 public_url="https://pantry.example.ts.net")
+    with pytest.raises(UnsafeConfig, match="PANTRY_APP_AUTH=token"):
+        check_settings(public)
 
 
 def test_default_is_token(monkeypatch):

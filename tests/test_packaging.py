@@ -9,8 +9,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "src" / "pantry_mcp"
-# Bruges uden import: FastAPI kræver python-multipart for at læse formularer (`Form()` i appen).
-RUNTIME_ONLY = {"python-multipart"}
+# Bruges uden import: FastAPI kræver python-multipart for at læse formularer (`Form()` i appen), og
+# zoneinfo læser tzdata, når systemet ingen tidszonedatabase har (Windows).
+RUNTIME_ONLY = {"python-multipart", "tzdata"}
 
 
 def _name(requirement: str) -> str:

@@ -23,6 +23,7 @@ Appens cookie er afledt af `app_session_key`, som `revoke_all` skifter.
 import hashlib
 import hmac
 import html
+import ipaddress
 import secrets
 import sqlite3
 import time
@@ -60,7 +61,8 @@ ACCESS_TTL = 60 * 60
 REFRESH_TTL = 30 * 24 * 60 * 60
 LOGIN_TTL = 10 * 60
 MAX_PENDING = 50
-MAX_FAILURES = 10  # forkerte adgangskoder pr. FAILURE_WINDOW, før login spærres midlertidigt
+MAX_FAILURES = 10  # forkerte adgangskoder pr. afsender pr. FAILURE_WINDOW, før afsenderen spærres midlertidigt
+MAX_SHARED_FAILURES = 3 * MAX_FAILURES  # fælles loft for loopback uden X-Forwarded-For
 FAILURE_WINDOW = 15 * 60
 UNUSED_CLIENT_TTL = 24 * 60 * 60  # registrerede klienter uden tokens ryddes efter et døgn
 LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "[::1]", "::1"})
@@ -116,7 +118,7 @@ class PantryOAuthProvider:
             f'Bearer resource_metadata="{build_resource_metadata_url(self.settings.resource_server_url)}"'
         )
         self._pending: dict[str, _Pending] = {}
-        self._failures: deque[float] = deque()
+        self._failures: dict[str | None, deque[float]] = {}
         self._routes = self._build_routes()
         self.open_paths = frozenset(r.path for r in self._routes)
 
@@ -211,7 +213,7 @@ class PantryOAuthProvider:
         pending = self._live_pending(request_id)
         if pending is None:
             return _page(_expired(), 400)
-        check = await self.check_password(password)
+        check = await self.check_password(password, request)
         del password
         if check == "locked":
             return _page(_form(request_id, pending, LOCKED_MESSAGE), 429)
@@ -238,20 +240,23 @@ class PantryOAuthProvider:
             return None
         return pending
 
-    async def check_password(self, password: str) -> PasswordCheck:
-        """Tjek adgangskoden. Bruges af OAuth-login og appens login, så de deler spærringen."""
-        if self._locked_out():
+    async def check_password(self, password: str, request: Request) -> PasswordCheck:
+        """Tjek adgangskoden. Bruges af OAuth-login og appens login, så de deler spærringen pr. afsender."""
+        sender = login_sender(request)
+        if self._locked_out(sender):
             return "locked"
         if await anyio.to_thread.run_sync(self.password.verify, password):
             return "ok"
-        self._failures.append(time.time())
+        limit = MAX_FAILURES if sender is not None else MAX_SHARED_FAILURES
+        self._failures.setdefault(sender, deque(maxlen=limit)).append(time.time())
         return "wrong"
 
-    def _locked_out(self) -> bool:
+    def _locked_out(self, sender: str | None) -> bool:
         cutoff = time.time() - FAILURE_WINDOW
-        while self._failures and self._failures[0] < cutoff:
-            self._failures.popleft()
-        return len(self._failures) >= MAX_FAILURES
+        for stale in [s for s, times in self._failures.items() if times[-1] < cutoff]:
+            del self._failures[stale]
+        times = self._failures.get(sender)
+        return times is not None and len(times) == times.maxlen and times[0] >= cutoff
 
     # --- koder og tokens -------------------------------------------------------------------
 
@@ -350,6 +355,24 @@ class PantryOAuthProvider:
             )
         return OAuthToken(access_token=access, token_type="Bearer", expires_in=ACCESS_TTL,
                           refresh_token=refresh, scope=" ".join(scopes) or None)
+
+
+def login_sender(request: Request) -> str | None:
+    """Afsenderen, som spærringen tæller forkerte adgangskoder for. `None`: ukendt.
+
+    Bag en proxy på samme maskine (Tailscale Serve og Funnel, Caddy, nginx) har uvicorn allerede sat
+    klienten til den sidste adresse i X-Forwarded-For, den som proxyen selv skrev (`proxy_headers` og
+    `forwarded_allow_ips`, som standard loopback). Er klienten stadig loopback, sendte ingen proxy headeren.
+    IPv6 tælles pr. /64, fordi én maskine typisk har et helt /64 at skifte adresse i.
+    """
+    host = request.client.host if request.client else ""
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return host or None
+    if ip.is_loopback:
+        return None
+    return str(ipaddress.ip_network((ip, 64), strict=False)) if ip.version == 6 else str(ip)
 
 
 def build_oauth(settings: Settings, conn: sqlite3.Connection, lock: anyio.Lock) -> PantryOAuthProvider | None:

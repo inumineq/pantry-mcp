@@ -84,8 +84,14 @@ Er OAuth slået til (`PANTRY_PUBLIC_URL` og `PANTRY_OAUTH_PASSWORD`), viser `/ap
 Skriv `PANTRY_OAUTH_PASSWORD`, og browseren sendes videre til `/app/`. Det virker også uden
 `PANTRY_TOKEN`, så en offentlig server med kun OAuth behøver ikke et statisk token for at bruge appen.
 
-Formularen deler spærringen med OAuth-login: efter 10 forkerte adgangskoder inden for et kvarter
-afvises alle login-forsøg i et kvarter, både i appen og fra claude.ai.
+Formularen deler spærringen med OAuth-login, og spærringen gælder pr. afsender. Efter 10 forkerte
+adgangskoder inden for et kvarter fra samme adresse afvises login fra den adresse i et kvarter, både
+i appen og fra claude.ai. Andre kan stadig logge ind.
+
+Bag en proxy på samme maskine (Tailscale Serve og Funnel i `compose.tailscale.yaml`, eller Caddy og
+nginx foran `pantry-mcp serve`) er adressen den, proxyen skriver sidst i `X-Forwarded-For`. Sender
+proxyen ikke den header, deler alle ét loft på 30 forkerte forsøg. Med `compose.yaml` kommer alle
+forbindelser fra Dockers netværk og ikke fra samme maskine, så der deler alle loftet på 10.
 
 #### Uden token og OAuth
 
@@ -112,11 +118,12 @@ Ingen login. Alle, der kan nå serveren, kan bruge appen. `/mcp` og `/api/v1` kr
 tokenet.
 
 Serveren starter kun med `none`, når `PANTRY_HOST=127.0.0.1`, dvs. når Pantry kun kan nås gennem en
-proxy på samme maskine. I praksis betyder det sidecar-varianten `compose.tailscale.yaml` med
-`serve.json`. Adgangen til dit tailnet er så adgangskontrollen.
+proxy på samme maskine, og `PANTRY_PUBLIC_URL` ikke er sat. I praksis betyder det sidecar-varianten
+`compose.tailscale.yaml` med `serve.json`. Adgangen til dit tailnet er så adgangskontrollen.
 
-Brug ikke `none` sammen med Tailscale Funnel (`serve.funnel.json`): så er appen åben for hele
-internettet.
+Brug ikke `none` sammen med Tailscale Funnel (`serve.funnel.json`), heller ikke uden
+`PANTRY_PUBLIC_URL`: så er appen åben for hele internettet. Serveren kan ikke selv se, om Funnel er
+slået til.
 
 ## På hjemmeskærmen
 

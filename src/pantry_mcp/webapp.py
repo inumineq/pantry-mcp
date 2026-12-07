@@ -88,6 +88,12 @@ def check_settings(settings: Settings) -> None:
             f"PANTRY_APP_AUTH=none kræver PANTRY_HOST={LOOPBACK} bag en proxy som Tailscale Serve; "
             f"ellers er appen åben for alle, der kan nå {settings.host}."
         )
+    if settings.app_auth == "none" and settings.public_url is not None:
+        raise UnsafeConfig(
+            f"PANTRY_APP_AUTH=none kan ikke bruges, når PANTRY_PUBLIC_URL er sat ({settings.public_url}): så er "
+            "appen åben for hele internettet. Sæt PANTRY_APP_AUTH=token (standard), og log ind på /app/login "
+            "med PANTRY_OAUTH_PASSWORD."
+        )
 
 
 def mount(app: FastAPI, settings: Settings) -> None:
@@ -319,7 +325,7 @@ async def login_password(request: Request, password: Annotated[str, Form()] = ""
     oauth = _oauth(request)
     if _open(request) or oauth is None:
         return _redirect(LOGIN)
-    check = await oauth.check_password(password)
+    check = await oauth.check_password(password, request)
     del password
     if check == "locked":
         return _page(request, "login.html", status=429, error=auth.LOCKED_MESSAGE, bare=True)
