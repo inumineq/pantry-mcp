@@ -15,11 +15,13 @@ adgang til forbindelsen med én lås: MCP-kald via `serialize_db_access`, REST v
 import json
 import logging
 import math
+import os
 import sqlite3
 import sys
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any, TextIO
 from urllib.parse import urlsplit
 
@@ -314,4 +316,25 @@ def run(settings: Settings) -> None:
     except UnsafeConfig as e:
         log.error(str(e))
         raise SystemExit(f"pantry-mcp serve: {e}") from None
-    uvicorn.run(create_app(settings), host=settings.host, port=settings.port, log_config=None, access_log=False)
+    try:
+        app = create_app(settings)
+    except (sqlite3.OperationalError, PermissionError):
+        target = _unwritable(settings.db_path)
+        if target is None:
+            raise
+        message = f"Pantry kan ikke skrive i {target}."
+        if hasattr(os, "getuid"):
+            message += (f" Pantry kører som uid {os.getuid()}. Er det en bind-mount i Docker, så giv mappen på værten "
+                        f"samme ejer (chown -R {os.getuid()} <mappen>), eller brug et named volume.")
+        log.error(message)
+        raise SystemExit(f"pantry-mcp serve: {message}") from None
+    uvicorn.run(app, host=settings.host, port=settings.port, log_config=None, access_log=False)
+
+
+def _unwritable(db_path: Path) -> Path | None:
+    """Databasen eller den nærmeste mappe, der findes, hvis Pantry ikke må skrive i den."""
+    folder = next(p for p in db_path.parents if p.exists())
+    for target in (db_path, folder):
+        if target.exists() and not os.access(target, os.W_OK):
+            return target
+    return None
