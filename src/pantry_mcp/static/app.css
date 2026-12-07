@@ -408,6 +408,17 @@ dialog.sheet.scanner { padding-top: 16px; }
 .dots i { width: 9px; height: 9px; border: 1px solid var(--ink); transition: background-color .2s, width .25s var(--out); }
 .dots i.on { background: var(--ink); width: 22px; }
 
+/* kom i gang: fokus og startpakke */
+.segments.cards { grid-template-columns: 1fr; }
+.segments.cards span { flex-direction: column; align-items: flex-start; gap: 2px; padding: 10px 14px; text-align: left; }
+.segments.cards small { font-size: 14px; font-weight: 400; color: var(--muted); }
+.segments.cards input:checked + span small { color: inherit; }
+.checklist.have input:checked ~ .grow strong { background-size: 0 1px; color: inherit; }
+.checklist.have input:checked ~ .mono { color: inherit; }
+details + details { border-top: 0; }
+.zone.quiet { background: none; border-color: var(--soft); }
+.zone.quiet .zone-art { opacity: .45; }
+
 /* login og beskeder */
 .solo { max-width: 380px; margin: 9dvh auto 0; display: grid; gap: 16px; }
 .solo h1 { font-size: 34px; line-height: 1; letter-spacing: -0.035em; font-weight: 600; }

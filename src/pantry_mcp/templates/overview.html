@@ -1,9 +1,14 @@
 {% extends "base.html" %}
-{% from "_macros.html" import zone_tile %}
+{% from "_macros.html" import empty, zone_tile %}
 {% block title %}Lager{% endblock %}
 {% block head %}{% if kiosk %}<meta http-equiv="refresh" content="300">{% endif %}{% endblock %}
 {% block main %}
 <h1>Lager</h1>
+{% if not kiosk and not zones|sum(attribute="items") %}
+{% call empty("empty", "Lageret er tomt", "Startpakken har de mest almindelige basisvarer. Sæt flueben ved det, I har, så er lageret klar på et par minutter.") %}
+<a class="button primary" href="startpakke">Åbn startpakken</a>
+{% endcall %}
+{% endif %}
 
 <section class="block" aria-labelledby="soon-title">
   <h2 id="soon-title">Brug snart</h2>
@@ -27,7 +32,8 @@
 <section class="block" aria-label="Zoner">
   <h2>Zoner</h2>
   <div class="zones">
-    {% for z in zones %}{{ zone_tile(z, "/app/zone/" ~ z.id) }}{% endfor %}
+    {% for z in zones if z.kind in focus_kinds %}{{ zone_tile(z, "/app/zone/" ~ z.id) }}{% endfor %}
+    {% for z in zones if z.kind not in focus_kinds %}{{ zone_tile(z, "/app/zone/" ~ z.id, quiet=true) }}{% endfor %}
   </div>
 </section>
 
@@ -39,6 +45,7 @@
     <li><a class="row" href="/app/bekraeft"><span class="grow">Bekræft forbrug</span>{% if pending %}<b class="count mono">{{ pending }}</b>{% endif %}{{ icon("next", 18) }}</a></li>
     <li><a class="row" href="/app/indkoeb"><span class="grow">{% if shortage %}{{ shortage }} {{ 'vare' if shortage == 1 else 'varer' }} under baseline{% else %}Ingen varer under baseline{% endif %}</span>{{ icon("next", 18) }}</a></li>
     <li><a class="row" href="/app/optaelling"><span class="grow">Tæl lageret op</span>{{ icon("next", 18) }}</a></li>
+    <li><a class="row" href="startpakke"><span class="grow">Startpakke med basisvarer</span>{{ icon("next", 18) }}</a></li>
     <li><a class="row" href="/app/historik"><span class="grow">Historik og madspild</span>{{ icon("next", 18) }}</a></li>
     {% if devices %}<li><a class="row" href="{{ url_for('devices_page').path }}"><span class="grow">Telefoner og enheder</span>{{ icon("next", 18) }}</a></li>{% endif %}
     <li><a class="row" href="/app/velkommen" hx-boost="false"><span class="grow">Sådan bruger du appen</span>{{ icon("next", 18) }}</a></li>

@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}Hvad vil I holde styr på?{% endblock %}
+{% block header %}
+<a class="square" href="startpakke" aria-label="Til startpakken">{{ icon("back") }}</a>
+<h1>Hvad vil I holde styr på?</h1>
+{% endblock %}
+{% block main %}
+<form class="form" method="post" action="fokus">
+  <p class="muted">Det afgør, hvilke varer startpakken viser, og hvilke zoner der står først på lageret. I kan altid skifte.</p>
+  {% include "_focus.html" %}
+  <button type="submit" class="primary wide">Gem</button>
+</form>
+{% endblock %}

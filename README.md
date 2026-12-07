@@ -55,6 +55,16 @@ hjemmeskærm (ingen App Store). Med den registrerer du varer, scanner stregkoder
 indkøbslisten og svarer på madplanens spørgsmål uden at åbne jeres AI-assistent. Andre i husstanden får adgang
 med en QR-kode fra en telefon, der allerede er logget ind. Se [docs/app.md](docs/app.md).
 
+## Claude Code-plugin
+
+Repoet er også en plugin-marketplace. Pluginet giver Claude Code MCP-serveren og to skills: de
+faste arbejdsgange og en, der fylder lageret fra jeres seneste netordrer. Se
+[docs/plugin.md](docs/plugin.md).
+
+```
+/plugin install pantry --marketplace inumineq/pantry-mcp
+```
+
 ## Virker alene. Bedre sammen.
 
 Pantry virker fuldt ud alene. To uafhængige projekter kan gøre det bedre. De er valgfrie, og

@@ -1,7 +1,10 @@
 {
   "name": "pantry",
   "version": "0.1.3",
-  "description": "Husstandens lager i Claude Code: Pantry MCP-serveren og skillen pantry-flow med de faste arbejdsgange for lager, madplan, bekræftelser og ugentlig optælling.",
+  "description": "Husstandens lager i Claude Code: Pantry MCP-serveren, skillen pantry-flow med de faste arbejdsgange for lager, madplan, bekræftelser og ugentlig optælling, og skillen pantry-from-orders, der fylder lageret fra de seneste netordrer.",
+  "author": {
+    "name": "inumineq"
+  },
   "license": "MIT",
   "keywords": ["pantry", "lager", "madplan", "mcp"]
 }

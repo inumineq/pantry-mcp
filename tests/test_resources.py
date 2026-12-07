@@ -10,12 +10,13 @@ from pantry_mcp.domain import MAX_QUESTIONS
 from pantry_mcp.services import baseline, meals, stock
 
 PLUGIN = Path(__file__).resolve().parent.parent / "plugin"
-SKILL = PLUGIN / "skills" / "pantry-flow" / "SKILL.md"
+SKILLS = sorted(PLUGIN.glob("skills/*/SKILL.md"))
 
-# Tools fra de valgfrie MCP'er, som skillen må nævne. Alt andet i backticks skal findes i Pantry.
 HANDLEMCP_TOOLS = {"get_orders", "get_order", "compare_basket", "set_cart_quantities", "add_recipe_to_cart"}
+HANDLEMCP_FIELDS = {"delivery_start", "placed_at", "status", "line_total"}
 BANKMCP_TOOLS = {"get_transactions"}
-RESPONSE_FIELDS = {"missing"}  # felter i Pantrys svar, som skillen henviser til
+RESPONSE_FIELDS = {"missing", "location"}
+RESPONSE_STATUSES = {"ambiguous", "new"}
 
 
 def add(conn, name, quantity, location, **extra):
@@ -183,17 +184,29 @@ def test_plugin_manifest_and_mcp_config():
     assert mcp["mcpServers"]["pantry"] == {"command": "uvx", "args": ["pantry-mcp"]}
 
 
-def test_skill_frontmatter():
-    text = SKILL.read_text()
+def test_marketplace_lists_the_plugin_under_its_manifest_name_and_folder():
+    """Claude Code installerer `<navn>@pantry-mcp` og finder pluginet ud fra `source` i forhold til repoets rod."""
+    marketplace = json.loads((PLUGIN.parent / ".claude-plugin" / "marketplace.json").read_text())
+    manifest = json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text())
+    [entry] = marketplace["plugins"]
+    assert marketplace["name"] == "pantry-mcp"
+    assert entry["name"] == manifest["name"]
+    assert (PLUGIN.parent / entry["source"]).resolve() == PLUGIN.resolve()
+
+
+@pytest.mark.parametrize("skill", SKILLS, ids=lambda p: p.parent.name)
+def test_skill_frontmatter(skill):
+    text = skill.read_text()
     match = re.match(r"^---\n(.*?)\n---\n", text, re.S)
     assert match, "SKILL.md mangler frontmatter"
     fields = dict(line.split(": ", 1) for line in match.group(1).splitlines())
-    assert fields["name"] == "pantry-flow"
+    assert fields["name"] == skill.parent.name
     assert len(fields["description"]) > 50
 
 
-async def test_skill_names_only_existing_tools(server):
-    """Alle backtick-navne i skillen skal være Pantry-tools, -prompts, -argumenter eller kendte eksterne tools.
+@pytest.mark.parametrize("skill", SKILLS, ids=lambda p: p.parent.name)
+async def test_skill_names_only_existing_tools(server, skill):
+    """Alle backtick-navne i en skill skal være Pantry-tools, -prompts, -argumenter eller kendte eksterne navne.
 
     Omdøbes eller fjernes et Pantry-tool, fejler testen, i stedet for at skillen går i stykker stille."""
     tools = await server.list_tools()
@@ -202,13 +215,19 @@ async def test_skill_names_only_existing_tools(server):
     for t in tools:
         _schema_properties(t.input_schema, params)
     prompts = {p.name for p in await server.list_prompts()}
-    known = names | prompts | params | HANDLEMCP_TOOLS | BANKMCP_TOOLS | RESPONSE_FIELDS
-    body = SKILL.read_text().split("---", 2)[2]
+    known = names | prompts | params | RESPONSE_FIELDS | RESPONSE_STATUSES
+    known |= HANDLEMCP_TOOLS | HANDLEMCP_FIELDS | BANKMCP_TOOLS
+    body = skill.read_text().split("---", 2)[2]
     named = set(re.findall(r"`([a-z][a-z0-9_]*)`", body))
     assert named - known == set()
     assert not (HANDLEMCP_TOOLS | BANKMCP_TOOLS) & names, "eksterne navne kolliderer med Pantry-tools"
     resources = {str(r.uri) for r in await server.list_resources()}
     assert set(re.findall(r"`(pantry://[a-z]+)`", body)) <= resources
+
+
+def test_pantry_flow_covers_the_core_tools():
+    body = (PLUGIN / "skills" / "pantry-flow" / "SKILL.md").read_text().split("---", 2)[2]
+    named = set(re.findall(r"`([a-z][a-z0-9_]*)`", body))
     core = {"get_pending_confirmations", "confirm_consumption", "register_meal_plan", "adjust_stock", "add_stock",
             "import_items", "get_shopping_suggestions", "check_recipe", "weekly_stocktake", "plan_from_pantry"}
     assert core <= named
