@@ -474,7 +474,6 @@
   }
   document.addEventListener("DOMContentLoaded", init);
   document.addEventListener("htmx:afterSettle", (event) => { if (event.target === document.body) init(); });
-  document.addEventListener("htmx:historyRestore", init);
 
   window.Pantry = { toast, buzz, reduced };
 })();
