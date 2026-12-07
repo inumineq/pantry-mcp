@@ -1,6 +1,7 @@
 import dataclasses
 import json
 import logging
+import os
 import threading
 import time
 from contextlib import asynccontextmanager
@@ -194,3 +195,14 @@ async def test_static_files_can_be_cached(settings):
     async with running(settings) as (_, http):
         r = await http.get("/static/app.css")
     assert r.status_code == 200 and "no-store" not in r.headers.get("cache-control", "")
+
+
+@pytest.mark.skipif(os.getuid() == 0, reason="root kan skrive alle steder")
+def test_an_unwritable_data_dir_stops_with_a_chown_hint(settings, tmp_path, monkeypatch):
+    data = tmp_path / "data"
+    data.mkdir(mode=0o555)
+    monkeypatch.setattr(app_module.uvicorn, "run", lambda *a, **k: pytest.fail("serveren startede"))
+    with pytest.raises(SystemExit) as stopped:
+        app_module.run(dataclasses.replace(settings, db_path=data / "pantry.db"))
+    message = str(stopped.value.code)
+    assert str(data) in message and f"chown -R {os.getuid()} " in message
