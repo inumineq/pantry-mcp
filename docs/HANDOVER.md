@@ -60,12 +60,16 @@ create=False, defaults=None) -> int` (WP1). Rækkefølge:
 1. `store_ref`-alias `f"{source}:{product_ref}"`, hvis begge er givet.
 2. EAN (`products.ean` eller alias `kind='ean'`).
 3. Eksakt navn (case-insensitivt) på `products.name` eller alias `kind='name'`.
-4. FTS5 i `product_search` med præfikssøgning på hvert ord. Ét klart hit vinder. Flere hit:
-   `raise Ambiguous` med op til 5 kandidater `{product_id, name, brand, in_stock}`.
+4. FTS5 i `product_search` med præfikssøgning på hvert ord. Flere hit: `raise Ambiguous` med op
+   til 5 kandidater `{product_id, name, brand, in_stock}`. Ét hit vinder, når hvert ord i navnet
+   er et helt ord i hittets navn ("kokosmælk" → "Kokosmælk 17-19% øko."). Er ordet kun et præfiks
+   ("æg" → "Æggenudler"), vinder hittet kun uden `create`. Med `create=True` går opslaget videre
+   til trin 5.
 5. Intet hit: opret produktet, hvis `create=True`, ellers `PantryError`.
 
 Når et produkt matches eller oprettes med `product_ref`/`ean`, gemmes aliaset, så næste match er
-direkte. Det samme gælder et nyt navn, der blev matchet via FTS.
+direkte. Det samme gælder et nyt navn, der blev matchet via FTS med hele ord. Et præfikshit gemmes
+aldrig som alias.
 
 ---
 

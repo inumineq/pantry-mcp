@@ -66,13 +66,15 @@ def resolve_product(
     """Find (eller opret) produktet og returnér dets id.
 
     Rækkefølge: `store_ref`-alias `"{source}:{product_ref}"`, EAN, eksakt navn eller navne-alias,
-    FTS5. Flere lige gode hit giver `Ambiguous`. Intet hit opretter produktet, når `create=True`,
-    ellers `PantryError`. Nye referencer, EAN og FTS-matchede navne gemmes som aliaser, så næste
-    opslag er direkte. Kald inde i en transaktion, hvis aliaserne skal kunne rulles tilbage.
+    FTS5. Flere lige gode hit giver `Ambiguous`. Ét FTS-hit er sikkert, når hvert ord i `name` er et
+    helt ord i hittets navn. Et usikkert hit ("æg" mod "Æggenudler") gælder kun ved læsning; med
+    `create=True` oprettes i stedet et nyt produkt. Intet hit opretter produktet, når `create=True`,
+    ellers `PantryError`. Nye referencer, EAN og sikre FTS-navne gemmes som aliaser, så næste opslag
+    er direkte. Kald inde i en transaktion, hvis aliaserne skal kunne rulles tilbage.
     """
     store_ref = f"{source}:{product_ref}" if source and product_ref else None
     product_id = None
-    via_search = False
+    certain = False
 
     if store_ref:
         product_id = _alias(conn, "store_ref", store_ref)
@@ -91,7 +93,9 @@ def resolve_product(
             if len(hits) > 1:
                 raise Ambiguous(name, candidates(conn, hits)[:MAX_CANDIDATES])
             if hits:
-                product_id, via_search = hits[0], True
+                certain = _whole_words(conn, hits[0], words(name))
+                if certain or not create:
+                    product_id = hits[0]
 
     if product_id is None:
         if not create:
@@ -106,7 +110,7 @@ def resolve_product(
         row = conn.execute("SELECT ean FROM products WHERE id = ?", (product_id,)).fetchone()
         if row["ean"] != ean:
             _add_alias(conn, product_id, "ean", ean)
-    if via_search and name:
+    if certain:
         _add_alias(conn, product_id, "name", name.strip())
     return product_id
 
@@ -134,6 +138,10 @@ def _fts_ids(conn: sqlite3.Connection, terms: list[str]) -> list[int]:
         (match,),
     ).fetchall()
     return _unique(r[0] for r in rows)
+
+
+def _whole_words(conn: sqlite3.Connection, product_id: int, terms: list[str]) -> bool:
+    return any(set(terms) <= set(words(text)) for pid, text in _names(conn) if pid == product_id)
 
 
 def _substring_ids(conn: sqlite3.Connection, terms: list[str]) -> list[int]:
