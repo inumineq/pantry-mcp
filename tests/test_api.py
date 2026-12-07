@@ -7,7 +7,7 @@ from contextlib import asynccontextmanager
 
 import httpx2
 
-from pantry_mcp import auth
+from pantry_mcp import auth, devices
 from pantry_mcp.app import create_app
 from pantry_mcp.services import meals
 from pantry_mcp.services.stock import replay_quantity
@@ -194,6 +194,7 @@ async def test_export_json_has_all_domain_tables_but_no_secrets(settings, frozen
         application.state.conn.execute(
             "INSERT INTO oauth_clients (client_id, info_json, created_at) VALUES ('c', '{}', 'x')")
         auth.app_session_key(application.state.conn)
+        devices.start_session(application.state.conn, "Telefon")
         resp = await http.get("/api/v1/export", params={"format": "json"})
         assert resp.status_code == 200
         assert "attachment" in resp.headers["content-disposition"]
@@ -201,7 +202,7 @@ async def test_export_json_has_all_domain_tables_but_no_secrets(settings, frozen
         for name in ("locations", "products", "stock_items", "stock_events", "baseline", "imports", "aliases",
                      "meal_plans", "meals", "meal_ingredients", "consumption_assumptions", "schema_version"):
             assert name in tables
-        assert not [t for t in tables if t.startswith(("oauth_", "app_secret", "product_search", "sqlite_"))]
+        assert not [t for t in tables if t.startswith(("oauth_", "app_secret", "access_", "product_search", "sqlite_"))]
         assert tables["stock_items"][0]["quantity"] == 2
         assert len(tables["locations"]) == 4
 

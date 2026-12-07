@@ -25,7 +25,7 @@ from pantry_mcp.tools.stock import NewStockItem
 router = APIRouter(prefix="/api/v1")
 Conn = Annotated[sqlite3.Connection, Depends(db_conn)]
 SOURCE, ACTOR = Source.APP, "api"
-EXCLUDED_TABLE_PREFIXES = ("oauth_", "app_secret", "sqlite_")
+EXCLUDED_TABLE_PREFIXES = ("oauth_", "app_secret", "access_", "sqlite_")
 
 
 def _respond(fn: Callable[[], dict[str, Any]]) -> Any:
