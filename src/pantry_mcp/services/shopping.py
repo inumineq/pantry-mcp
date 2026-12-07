@@ -246,8 +246,10 @@ _Change = _Add | _CheckLine | _CheckSuggestion | _Remove
 def _parse_key(text: Any) -> _BaselineKey | _FreeKey:
     if isinstance(text, str):
         kind, _, rest = text.partition(":")
-        if kind == "b" and rest.isascii() and rest.isdigit():
-            return _BaselineKey(int(rest))
+        if kind == "b" and len(rest) <= 19 and rest.isascii() and rest.isdigit():
+            baseline_id = int(rest)
+            if 1 <= baseline_id <= 2**63 - 1:
+                return _BaselineKey(baseline_id)
         if kind == "f" and ID.fullmatch(rest):
             return _FreeKey(rest)
     raise PantryError(f"Ukendt linje: {text!r}.")

@@ -335,3 +335,10 @@ def test_the_assistant_can_add_a_line_again_once_the_old_one_is_gone(conn):
 def test_the_assistant_dry_run_adds_nothing(conn):
     result = shopping.add_lines(conn, ["kaffe"], source=Source.MCP, dry_run=True)
     assert [line["text"] for line in result["added"]] == ["kaffe"] and free(conn) == {}
+
+
+def test_unknown_baseline_id_is_rejected_without_blocking_a_valid_line(conn):
+    rejected = check("b:9223372036854775808", True, op="missing-001", seen=0)
+    result = apply(conn, rejected, add_line("f:paper-001", "bagepapir"))
+    assert [row["op"] for row in result["rejected"]] == ["missing-001"]
+    assert result["applied"] == 1

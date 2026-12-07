@@ -1,6 +1,7 @@
 from datetime import datetime, timedelta
 
-from pantry_mcp import clock, devices
+from pantry_mcp import clock
+from pantry_mcp.services import devices
 
 FROZEN = datetime(2026, 12, 7, 12, 0, tzinfo=clock.TZ)  # frozen_now i conftest
 

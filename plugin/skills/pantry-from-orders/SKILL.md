@@ -6,7 +6,7 @@ description: Fyld Pantrys lager fra husstandens seneste netordrer via HandleMCP.
 # Lager fra de seneste netordrer
 
 Husstanden har allerede købt det meste af lageret på nettet. Brug ordrerne som udkast, og lad
-brugeren sige, hvad der stadig er hjemme. Intet gemmes, før brugeren har svaret.
+brugeren godkende de varer og mængder, der skal på lager.
 
 ## 1. Tjek tools
 
@@ -65,13 +65,15 @@ Ret linjerne efter svaret:
 - Status `new`, og lageret har en vare med et kortere navn med de samme ord, fx "Letmælk" fra
   startpakken: spørg, om det er samme vare. Er det, så sæt dens `product_id`, som `search_stock`
   viser.
-- Linjer, brugeren ikke nævner, beholdes.
+- Et svar om en hel gruppe bekræfter alle varerne i gruppen. Vis de linjer, der stadig mangler
+  et svar, og bed brugeren godkende eller springe dem over som gruppe. Vent, til hele ordren er
+  afklaret. Sæt `skip: true` på de linjer, brugeren beder om at springe over.
 
 ## 5. Importér det bekræftede
 
-Kald `import_items` igen for hver ordre med de rettede linjer og `dry_run` false. Er alt fra en
-ordre væk, så importér den alligevel med alle linjer sprunget over. Så bliver den ikke foreslået
-næste gang.
+Kald `import_items` igen med `dry_run` false for de ordrer, hvor brugeren har bekræftet mindst
+én vare, eller udtrykkeligt har sagt, at alt er brugt. I sidste fald markeres alle linjer som
+sprunget over, så ordren ikke foreslås igen.
 
 Svar med én linje pr. zone om, hvad der kom på lager. Spørg til sidst én gang, om nogle af
 varerne altid skal være hjemme. Sæt dem i så fald på baseline med `manage_baseline` (action "add",

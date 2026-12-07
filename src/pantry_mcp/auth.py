@@ -22,7 +22,7 @@ Udløb er Unix-sekunder fra `time.time()`, fordi SDK'et sammenligner med det. In
 
 Fælles for API'et og appen: `bearer_ok` (statisk token eller OAuth-adgangstoken) og `Gate`
 (adgangskoden med spærring pr. afsender efter for mange forkerte forsøg). Appens enheder ligger i
-`pantry_mcp.devices`; ældre cookies er afledt af `app_session_key`. `revoke_all` logger alle ud.
+`pantry_mcp.services.devices`; ældre cookies er afledt af `app_session_key`. `revoke_all` logger alle ud.
 """
 
 import hashlib

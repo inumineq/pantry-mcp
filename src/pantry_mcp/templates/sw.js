@@ -36,15 +36,13 @@ self.addEventListener("fetch", event => {
     event.respondWith(networkOrShell(request, OFFLINE));
   } else if (url.pathname.startsWith(STATIC)) {
     event.respondWith((async () => {
-      const cache = await caches.open(CACHE);
-      return (await cache.match(request, {ignoreSearch: true})) ?? fetch(request);
+      return (await caches.match(request, {cacheName: CACHE, ignoreSearch: true})) ?? fetch(request);
     })());
   }
 });
 
 async function networkOrShell(request, shell, timeout = 0) {
-  const cache = await caches.open(CACHE);
-  const fallback = await cache.match(shell);
+  const fallback = await caches.match(shell, {cacheName: CACHE});
   const controller = new AbortController();
   const timer = timeout && fallback ? setTimeout(() => controller.abort(), timeout) : null;
   try {

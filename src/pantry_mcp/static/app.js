@@ -411,7 +411,7 @@
         return;
       }
     }
-    if (event.target.closest("[data-onboarding-done]")) store.set(appPath === "/app/" ? "pantry.onboarded" : `pantry.onboarded:${appPath}`, "1");
+    if (event.target.closest("[data-onboarding-done]")) store.set(document.querySelector('meta[name="pantry-onboarding"]').content, "1");
 
     if (event.target.closest("[data-install]") && installPrompt) {
       installPrompt.prompt();

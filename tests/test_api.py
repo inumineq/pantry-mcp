@@ -7,9 +7,9 @@ from contextlib import asynccontextmanager
 
 import httpx2
 
-from pantry_mcp import auth, devices
+from pantry_mcp import auth
 from pantry_mcp.app import create_app
-from pantry_mcp.services import meals
+from pantry_mcp.services import devices, meals
 from pantry_mcp.services.stock import replay_quantity
 
 BASE = "http://127.0.0.1:8000"

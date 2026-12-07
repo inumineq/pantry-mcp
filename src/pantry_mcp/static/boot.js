@@ -4,7 +4,7 @@
 
 (() => {
   const path = document.querySelector('meta[name="pantry-app"]').content;
-  const key = path === "/app/" ? "pantry.onboarded" : `pantry.onboarded:${path}`;
+  const key = document.querySelector('meta[name="pantry-onboarding"]').content;
   let seen = true;
   try { seen = localStorage.getItem(key) === "1"; } catch { /* privat tilstand: spring over */ }
   const kiosk = new URLSearchParams(location.search).get("kiosk") === "1";

@@ -45,6 +45,7 @@
   }
 
   function setState(next) {
+    if (Date.parse(next.generated_at) < Date.parse(state.generated_at)) return;
     state = {lines: next.lines, mark: next.mark, generated_at: next.generated_at};
     write(listKey, state);
   }
@@ -96,7 +97,7 @@
     const rows = new Map([...list.children].map(row => [row.dataset.key, row]));
     let next = list.firstElementChild;
     for (const line of lines) {
-      const row = rows.get(line.key) ?? root.querySelector("template").content.firstElementChild.cloneNode(true);
+      const row = rows.get(line.key) ?? root.querySelector("[data-line-template]").content.firstElementChild.cloneNode(true);
       row.dataset.key = line.key;
       row.classList.toggle("checked", line.checked);
       row.querySelector("[data-check]").checked = line.checked;
@@ -122,7 +123,8 @@
     bar.setAttribute("aria-valuemax", Math.max(1, lines.length));
     bar.setAttribute("aria-valuenow", checked);
     bar.firstElementChild.style.width = `${lines.length ? 100 * checked / lines.length : 0}%`;
-    root.querySelector("[data-stock]").disabled = !checked || offline || stocking || Boolean(pending);
+    root.querySelector("[data-stock]").disabled = !checked || offline || stocking ||
+      Boolean(pending) || read(queueKey, queue).length !== 0;
     root.querySelector("[data-stock-label]").textContent =
       checked ? `Læg ${checked} på lager` : "Læg de afkrydsede på lager";
     root.querySelector("[data-offline]").hidden = !offline;
@@ -205,7 +207,7 @@
     stocking = true;
     render();
     try {
-      await sync(true);
+      if (read(queueKey, queue).length) await sync(true);
       if (offline || read(queueKey, queue).length) throw new Error("Det kræver forbindelse til Pantry.");
       const resp = await request("indkoeb/paa-lager", {lines: keys, choices: picked}, true);
       if (!authorized(resp)) return;

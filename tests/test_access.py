@@ -9,10 +9,11 @@ from urllib.parse import urlsplit
 import pytest
 from fastapi.testclient import TestClient
 
-from pantry_mcp import auth, clock, devices, webapp
+from pantry_mcp import auth, clock, webapp
 from pantry_mcp.app import UnsafeConfig, create_app
 from pantry_mcp.config import PasswordHash
 from pantry_mcp.db import open_db
+from pantry_mcp.services import devices
 
 BASE = "http://127.0.0.1:8000"
 ORIGIN = {"Origin": BASE}

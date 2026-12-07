@@ -67,8 +67,8 @@ def _revoke_all(settings: Settings, _: argparse.Namespace) -> None:
 def _invite(settings: Settings, args: argparse.Namespace) -> None:
     import segno
 
-    from pantry_mcp import devices
     from pantry_mcp.db import open_db
+    from pantry_mcp.services import devices
     from pantry_mcp.webapp import INVITATION
 
     base = (args.url or settings.public_url or "").rstrip("/")

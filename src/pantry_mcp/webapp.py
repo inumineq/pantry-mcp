@@ -5,7 +5,7 @@ skrivninger bruger `source="app"`. Historikken læser hændelsesloggen via `serv
 
 Adgang (`PANTRY_APP_AUTH`):
 - `token` (standard): bearer med tokenet eller et OAuth-adgangstoken, eller en enheds cookie. En enhed
-  (`pantry_mcp.devices`) logger ind med adgangskoden på `/app/login`, med en invitation fra en anden
+  (`pantry_mcp.services.devices`) logger ind med adgangskoden på `/app/login`, med en invitation fra en anden
   enhed eller på opsætningssiden efter første start uden .env. Enhedens navn bliver `actor` i
   hændelsesloggen via `domain.ACTOR`, så alle skrivninger fra appen får det med uden at sende det videre.
 - `none`: åbent. Kun tilladt, når serveren lytter på 127.0.0.1 bag en proxy (Tailscale Serve), så
@@ -40,11 +40,11 @@ from fastapi.templating import Jinja2Templates
 from markupsafe import Markup
 from pydantic import BaseModel, Field
 
-from pantry_mcp import __version__, auth, devices
+from pantry_mcp import __version__, auth
 from pantry_mcp.auth import Gate, PantryOAuthProvider, Setup, bearer_ok
 from pantry_mcp.config import MIN_SECRET_LENGTH, PasswordHash, Settings
 from pantry_mcp.domain import ACTOR, Ambiguous, EventType, PantryError, Source
-from pantry_mcp.services import history, imports, matching, meals, off, shopping, starter, stock
+from pantry_mcp.services import devices, history, imports, matching, meals, off, shopping, starter, stock
 
 PREFIX = "/app"
 LOGIN = PREFIX + "/login"
