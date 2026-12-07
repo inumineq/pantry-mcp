@@ -136,7 +136,10 @@ Ejer: `src/pantry_mcp/app.py`, `src/pantry_mcp/cli.py`, `Dockerfile`, `.dockerig
   `HEALTHCHECK` mod `/healthz`, `CMD ["pantry-mcp","serve"]`.
 - `deploy/compose.yaml` med Tailscale-sidecar som i scopet, `deploy/serve.json` (HTTPS 443 →
   127.0.0.1:8000), `deploy/.env.example` med pladsholdere. Ingen rigtige værdier.
-- `.github/workflows/ci.yml`: uv, ruff, pytest på push og PR. `docker build` som et separat job.
+- `.github/workflows/ci.yml`: uv, ruff, pytest på push og PR på Python 3.12 og 3.13. Docker-imaget
+  bygges til linux/amd64 og linux/arm64 (QEMU), startes og skal svare ok på `/healthz`. Actions og
+  base-images er pinnet til SHA og digest, og Dependabot opdaterer dem. I release venter PyPI på
+  Docker, fordi en version kun kan udgives én gang på PyPI.
 - Logs: struktureret JSON til stdout. Ingen varenavne på INFO.
 
 Accept: `docker build` lykkes. Containeren svarer på `/healthz`. En MCP-klient med token kan
