@@ -227,17 +227,6 @@ async def test_wrong_password_gives_no_code_and_login_request_is_single_use(oaut
     assert "frame-ancestors 'none'" in wrong.headers["content-security-policy"]
 
 
-async def test_login_is_locked_after_repeated_failures(oauth_settings):
-    async with running(oauth_settings) as (_, http):
-        client = await register(http)
-        _, challenge = pkce()
-        request_id = await start_login(http, client, challenge)
-        for _ in range(10):
-            assert (await login(http, request_id, "forkert")).status_code == 401
-        locked = await login(http, request_id)
-    assert locked.status_code == 429
-
-
 # --- spærring pr. afsender bag en proxy på samme maskine ----------------------------------
 
 OWNER = "198.51.100.7"
@@ -291,6 +280,15 @@ async def test_failures_from_one_sender_do_not_lock_out_another(served):
         assert await oauth_login(http, PASSWORD, via(ATTACKER)) == 429
         assert await app_login(http, PASSWORD, via(OWNER)) == 303
         assert await oauth_login(http, PASSWORD, via(OWNER)) == 303
+
+
+async def test_oauth_login_failures_lock_the_sender_out_of_both_logins(served):
+    async with served() as connect, connect() as http:
+        request_id = await start_login(http, await register(http), pkce()[1])
+        for _ in range(auth.MAX_FAILURES):
+            assert (await login(http, request_id, "forkert", via(ATTACKER))).status_code == 401
+        assert (await login(http, request_id, headers=via(ATTACKER))).status_code == 429
+        assert await app_login(http, PASSWORD, via(ATTACKER)) == 429
 
 
 async def test_ipv6_senders_are_counted_per_64_prefix(served):

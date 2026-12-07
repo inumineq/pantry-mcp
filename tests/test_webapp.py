@@ -323,13 +323,12 @@ def test_password_login_requires_same_origin(make_client, headers):
     assert resp.status_code == 403 and webapp.COOKIE not in resp.cookies
 
 
-def test_password_login_shares_the_lockout_with_oauth_login(make_client):
+def test_password_login_is_locked_after_repeated_failures(make_client):
     client = with_oauth(make_client, token=None)
     for _ in range(auth.MAX_FAILURES):
         assert password_login(client, "forkert").status_code == 401
     locked = password_login(client)  # selv den rigtige adgangskode afvises nu
     assert locked.status_code == 429 and webapp.COOKIE not in locked.cookies
-    assert client.app.state.oauth._locked_out()  # samme spærring som OAuth's /login
 
 
 def test_both_token_and_oauth_accept_every_way_in(make_client):

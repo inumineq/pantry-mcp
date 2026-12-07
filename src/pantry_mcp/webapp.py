@@ -325,7 +325,7 @@ async def login_password(request: Request, password: Annotated[str, Form()] = ""
     oauth = _oauth(request)
     if _open(request) or oauth is None:
         return _redirect(LOGIN)
-    check = await oauth.check_password(password)
+    check = await oauth.check_password(password, request)
     del password
     if check == "locked":
         return _page(request, "login.html", status=429, error=auth.LOCKED_MESSAGE, bare=True)
