@@ -87,6 +87,12 @@ def test_add_rejects_bad_input_and_writes_nothing(conn):
     assert snapshot(conn) == before
 
 
+def test_add_does_not_turn_a_new_name_into_a_longer_known_one(conn):
+    add(conn, "Æggenudler", 1, "skab", unit="pakke")
+    assert add(conn, "Æg", 10, "køl")["product"] == "Æg"
+    assert conn.execute("SELECT COUNT(*) FROM aliases").fetchone()[0] == 0
+
+
 def test_add_logs_an_added_event_with_source_ref(conn):
     item = stock.add_stock(conn, [{"name": "Kokosmælk", "quantity": 3, "location": "skab", "source_ref": "linje-1",
                                    "product_ref": "1001"}],
