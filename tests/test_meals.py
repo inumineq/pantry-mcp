@@ -92,6 +92,41 @@ def test_register_does_not_double_book(conn):
     assert [m["missing"] for m in res["meals"][0]["missing"]] == [2.0]
 
 
+def test_registering_the_same_plan_again_saves_nothing_and_returns_the_saved_plan(conn):
+    add(conn, "Æg", 4, "køl")
+    add(conn, "Kokosmælk", 3, "skab")
+    omelet = {"date": TUESDAY, "name": "Omelet",
+              "ingredients": [{"name": "æg", "quantity": 6}, {"name": "kokosmælk", "quantity": 4, "unit": "dåse"},
+                              {"name": "olivenolie", "quantity": 1, "unit": "spsk"}, {"name": "salt"}]}
+    first = plan(conn, omelet)
+    before = snapshot(conn)
+    again = plan(conn, omelet)
+    assert snapshot(conn) == before
+    assert again["already_registered"] is True and "allerede gemt" in again["message"]
+    assert (again["meal_plan_id"], again["meals"]) == (first["meal_plan_id"], first["meals"])
+    assert again["meals"][0]["missing"] == [{"name": "æg", "missing": 2.0, "unit": "stk", "uncertain": False},
+                                            {"name": "kokosmælk", "missing": 1.0, "unit": "dåse", "uncertain": True}]
+
+
+def test_a_repeated_plan_is_only_consumed_once(conn, frozen_now):
+    eggs = add(conn, "Æg", 10, "køl")
+    omelet = {"date": TUESDAY, "name": "Omelet", "ingredients": [{"name": "æg", "quantity": 6}]}
+    plan(conn, omelet)
+    plan(conn, omelet)
+    at(frozen_now, 2)
+    meals.materialize_assumptions(conn)
+    assert view(conn, eggs)["quantity"] == 4.0
+
+
+def test_a_plan_whose_meals_were_all_skipped_can_be_registered_again(conn):
+    add(conn, "Æg", 10, "køl")
+    omelet = {"date": TUESDAY, "name": "Omelet", "ingredients": [{"name": "æg", "quantity": 6}]}
+    first = plan(conn, omelet)
+    meals.mark_meal(conn, first["meals"][0]["id"], "skipped")
+    again = plan(conn, omelet)
+    assert again["already_registered"] is False and again["meal_plan_id"] != first["meal_plan_id"]
+
+
 def test_register_dry_run_writes_nothing(conn, pantry):
     before = snapshot(conn)
     res = meals.register_meal_plan(conn, "Uge", [SHAKSHUKA], dry_run=True)
@@ -421,6 +456,14 @@ async def test_tools_full_flow(server, conn, frozen_now, pantry):
     assert skipped["meal"]["status"] == "skipped"
     assert view(conn, pantry["beef"])["quantity"] == 0.5
     assert_replay(conn)
+
+
+async def test_tool_repeated_meal_plan_answers_with_the_saved_plan(server, conn, pantry):
+    first = await call(server, "register_meal_plan", title="Ugens aftensmad", meals=[SHAKSHUKA])
+    again = await call(server, "register_meal_plan", title="Ugens aftensmad", meals=[SHAKSHUKA])
+    assert again["status"] == "ok" and again["already_registered"] is True
+    assert again["meal_plan_id"] == first["meal_plan_id"]
+    assert view(conn, pantry["eggs"])["reserved"] == 6.0
 
 
 async def test_tool_errors_are_structured(server):
