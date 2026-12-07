@@ -57,6 +57,7 @@ letfordærvelige varer først. "Ja" betyder `adjust_stock` med samme mængde.
 - Ordre ind: `get_orders`, så `get_order`, så `import_items` med `dry_run` true. Brug `source`
   "handle:<butik>", ordrens id som `external_ref` og butikkens produkt-id som `product_ref`.
   Sæt `skip` på ikke-fødevarer. Vis forslaget, og importér med dry_run false efter et ja.
+  Skal et nyt lager fyldes fra flere ordrer, så følg skillen `pantry-from-orders`.
 - Indkøb: `get_shopping_suggestions`, så `compare_basket`, så `set_cart_quantities`. Mennesket
   bestiller og betaler selv i butikken.
 - Opskrift i kurven: `check_recipe` først, så `add_recipe_to_cart` kun med det, der mangler.
