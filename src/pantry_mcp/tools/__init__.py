@@ -56,7 +56,7 @@ def guarded(fn: Callable[..., dict[str, Any]]) -> Callable[..., dict[str, Any]]:
             return error("Et af tallene er for stort.")
 
     sig = inspect.signature(fn, eval_str=True)
-    wrapper.__signature__ = sig.replace(parameters=[  # type: ignore[attr-defined]
+    wrapper.__signature__ = sig.replace(parameters=[
         p if p.annotation is p.empty else p.replace(annotation=SkipValidation[p.annotation])
         for p in sig.parameters.values()
     ])
@@ -78,11 +78,7 @@ _MESSAGES = {
     "dict_type": "skal være et objekt",
     "model_type": "skal være et objekt",
     "greater_than": "skal være større end {gt}",
-    "greater_than_equal": "skal være mindst {ge}",
-    "less_than": "skal være mindre end {lt}",
-    "less_than_equal": "må højst være {le}",
     "literal_error": "skal være {expected}",
-    "too_short": "skal have mindst {min_length}",
 }
 _TYPE_TAGS = {"str", "int", "float", "bool"}
 
