@@ -103,7 +103,11 @@ def _token(settings: Settings, _: argparse.Namespace) -> None:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="pantry-mcp", description="Lokal MCP-server til husstandens lager.")
+    parser = argparse.ArgumentParser(
+        prog="pantry-mcp",
+        description="Lokal MCP-server til husstandens lager. Uden kommando kører den MCP over stdio, som Claude "
+        "Desktop og Claude Code starter den.",
+    )
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     parser.set_defaults(func=_stdio)
     sub = parser.add_subparsers(dest="command", metavar="KOMMANDO")
@@ -133,4 +137,8 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> None:
     args = build_parser().parse_args(argv)
-    args.func(Settings.from_env(), args)
+    try:
+        settings = Settings.from_env()
+    except ValueError as e:
+        sys.exit(f"pantry-mcp: {e}")
+    args.func(settings, args)

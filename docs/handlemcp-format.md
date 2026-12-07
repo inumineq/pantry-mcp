@@ -18,8 +18,8 @@ Afklaret december 2026 mod HandleMCP 2.x og nemlig. Eksemplerne er generiske.
 
 ```json
 {"lines": [
-  {"product_id": "5603734", "name": "Kokosmælk 17-19% øko.", "quantity": 3, "line_total": "45.00"},
-  {"product_id": "701012",  "name": "Letmælk 1,5% øko.",     "quantity": 1, "line_total": "13.95"}
+  {"product_id": "<produkt-id>", "name": "Kokosmælk 17-19% øko.", "quantity": 3, "line_total": "30.00"},
+  {"product_id": "<produkt-id>", "name": "Letmælk 1,5% øko.",     "quantity": 1, "line_total": "10.00"}
 ]}
 ```
 

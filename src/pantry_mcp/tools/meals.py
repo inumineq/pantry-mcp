@@ -7,17 +7,17 @@ der svares. Det er bogføring af noget, der allerede er sket, og gemmes også ve
 from typing import Any, Literal
 
 from mcp.server.mcpserver import MCPServer
-from pydantic import BaseModel, Field, FiniteFloat
+from pydantic import BaseModel, Field
 
 from pantry_mcp.domain import MAX_QUESTIONS, ok
 from pantry_mcp.services import meals as meal_plan
 from pantry_mcp.services import recipes
-from pantry_mcp.tools import Context, guarded
+from pantry_mcp.tools import Context, PositiveQuantity, Quantity, guarded
 
 
 class Ingredient(BaseModel):
     name: str = Field(description='Ingrediensen, fx "æg", "kokosmælk" eller "hakket oksekød".')
-    quantity: FiniteFloat | None = Field(None, gt=0, description="Mængde, fx 6 eller 400. Udelad, hvis ukendt.")
+    quantity: PositiveQuantity | None = Field(None, description="Mængde, fx 6 eller 400. Udelad, hvis ukendt.")
     unit: str | None = Field(None, description='Enhed, fx "stk", "g", "kg", "ml", "dl", "l". Standard: stk.')
 
 
@@ -89,8 +89,8 @@ def register(server: MCPServer, ctx: Context) -> None:
     def confirm_consumption(
         assumption_id: int | None = None,
         meal_id: int | None = None,
-        actual_quantity: FiniteFloat | None = None,
-        remaining_quantity: FiniteFloat | None = None,
+        actual_quantity: Quantity | None = None,
+        remaining_quantity: Quantity | None = None,
         rejected: bool = False,
         dry_run: bool = False,
     ) -> dict[str, Any]:

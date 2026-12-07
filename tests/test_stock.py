@@ -4,7 +4,6 @@ import random
 from datetime import datetime, timedelta
 
 import pytest
-from mcp.server.mcpserver.exceptions import ToolError
 
 from pantry_mcp import clock
 from pantry_mcp.domain import Ambiguous, PantryError
@@ -511,8 +510,9 @@ async def test_tools_reject_non_finite_numbers(server, conn):
                        ("adjust_stock", {"ref": "smør", "quantity": math.nan}),
                        ("move_stock", {"ref": "smør", "to_location": "fryser", "quantity": math.nan}),
                        ("discard_stock", {"ref": "smør", "reason": "mugnet", "amount": math.inf})]:
-        with pytest.raises(ToolError, match="finite number"):
-            await server.call_tool(name, args)
+        res = await call(server, name, **args)
+        assert res["status"] == "error" and "skal være et endeligt tal" in res["message"]
+    assert stock.stock_view(conn, 1)["quantity"] == 2
 
 
 async def test_tool_errors_are_structured(server):

@@ -19,7 +19,9 @@ stedet for at lave den.
    og pakkes med `@guarded`. `server.py` ændres ikke.
 4. **Tid.** Brug altid `pantry_mcp.clock.now()` / `today()` / `iso()`. Aldrig `datetime.now()`.
 5. **Svarformat.** Brug `domain.ok(...)`. Tvetydigt navn: `raise Ambiguous(query, candidates)`.
-   Forventet fejl: `raise PantryError("besked på dansk")`.
+   Forventet fejl: `raise PantryError("besked på dansk")`. Mængder i tools har typen
+   `tools.Quantity` eller `tools.PositiveQuantity`, som tager decimalkomma ("2,5"). `@guarded`
+   validerer selv argumenterne, så et forkert argument giver `status: error` på dansk.
 6. **Skrivende tools** tager `dry_run: bool = False` og returnerer de berørte varer efter
    ændringen (ved `dry_run` som de ville se ud). Ved `dry_run` skrives intet: kør i en
    transaktion og `ROLLBACK`, eller beregn uden at skrive.
@@ -123,8 +125,8 @@ Ejer: `src/pantry_mcp/app.py`, `src/pantry_mcp/cli.py`, `Dockerfile`, `.dockerig
 
 - `app.py`: `create_app(settings) -> FastAPI` og `run(settings)`. Monterer MCP Streamable HTTP
   på `/mcp` (`server.streamable_http_app()`; husk at køre session manager i appens lifespan).
-  `/healthz` svarer `{"status":"ok","schema_version":N}`. `/api/v1/` er en tom router, som
-  senere WP udfylder.
+  `/healthz` svarer `{"status":"ok","schema_version":N}`. REST-API'et `/api/v1` ligger i `api.py`
+  som tynde wrappers over de samme services som tools.
 - Auth: `/mcp` og `/api/v1/*` kræver `Authorization: Bearer $PANTRY_TOKEN`, når et token er
   sat. Uden token kun tilladt, hvis `host` er `127.0.0.1`. Ellers nægter `run` at starte med en
   klar besked. `/healthz` er åben. OAuth 2.1 kommer i fase 3.
@@ -134,7 +136,10 @@ Ejer: `src/pantry_mcp/app.py`, `src/pantry_mcp/cli.py`, `Dockerfile`, `.dockerig
   `HEALTHCHECK` mod `/healthz`, `CMD ["pantry-mcp","serve"]`.
 - `deploy/compose.yaml` med Tailscale-sidecar som i scopet, `deploy/serve.json` (HTTPS 443 →
   127.0.0.1:8000), `deploy/.env.example` med pladsholdere. Ingen rigtige værdier.
-- `.github/workflows/ci.yml`: uv, ruff, pytest på push og PR. `docker build` som et separat job.
+- `.github/workflows/ci.yml`: uv, ruff, pytest på push og PR på Python 3.12 og 3.13. Docker-imaget
+  bygges til linux/amd64 og linux/arm64 (QEMU), startes og skal svare ok på `/healthz`. Actions og
+  base-images er pinnet til SHA og digest, og Dependabot opdaterer dem. I release venter PyPI på
+  Docker, fordi en version kun kan udgives én gang på PyPI.
 - Logs: struktureret JSON til stdout. Ingen varenavne på INFO.
 
 Accept: `docker build` lykkes. Containeren svarer på `/healthz`. En MCP-klient med token kan
@@ -155,7 +160,7 @@ MCP-klienten fra SDK'et.
 - `consume_stock` fejler ikke ved for lidt på lager. Svaret indeholder `consumed` og `shortfall`.
 - `stock_view(...)["available"]` = quantity − reserved (planlagte retter).
 - `matching.search_products(conn, query)` og `matching.match_tiers` til opslag uden oprettelse.
-- HTTP: `app.py` har en tom `/api/v1`-router og dependencyen `db_conn`, som holder databaselåsen.
+- HTTP: `app.py` har dependencyen `db_conn`, som holder databaselåsen. `/api/v1` ligger i `api.py`.
 
 ### WP3 · Import, baseline og indkøb
 
@@ -183,7 +188,9 @@ Ejer: `services/recipes.py`, `services/meals.py`, `tools/meals.py`, `tests/test_
 
 - `check_recipe(ingredients)`: ingrediens `{name, quantity?, unit?}`. Svar i tre lister: `have`,
   `partial` (med hvor meget der mangler) og `missing`. Enhedskonvertering kun inden for samme
-  dimension (g/kg, ml/l/dl). Ellers sammenlignes antal, og usikkerheden markeres.
+  dimension (g/kg, ml/l/dl). Ellers sammenlignes antal, og usikkerheden markeres. Er den ene enhed
+  vægt eller rumfang (400 g mod pakker), reserveres og trækkes højst én af lagerets enheder, og
+  ingrediensen regnes som dækket.
 - `consume_recipe(ingredients, dry_run=True)`: trækker fra via `consume_stock`. Basisvarer
   (salt, peber, olie, vand) springes over.
 - `register_meal_plan(title, meals[{date, name, recipe_ref?, ingredients[]}])`: gemmer og

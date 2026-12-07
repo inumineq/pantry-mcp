@@ -319,6 +319,11 @@ def _htmx(request: Request) -> bool:
     return request.headers.get("hx-request") == "true"
 
 
+def message_page(request: Request, status: int, title: str, message: str) -> HTMLResponse:
+    """Appens beskedside for fejl, der fanges uden for appens ruter (fx et for stort tal i adressen)."""
+    return _page(request, "message.html", status=status, title=title, message=message)
+
+
 def _number(text: str | None) -> float | None:
     if text is None or not text.strip():
         return None
@@ -646,7 +651,8 @@ def unpack_done(request: Request, conn: Conn, varer: str = "") -> HTMLResponse:
 async def ean_lookup(request: Request, ean: str) -> JSONResponse:
     """Stregkode → `{found, name, brand, category, quantity, unit, location_id, source}`.
 
-    Først lokalt, så Open Food Facts. Databaselåsen holdes ikke under netværkskaldet."""
+    Først lokalt, så Open Food Facts. Databaselåsen holdes ikke under netværkskaldet. Kunne Open Food
+    Facts ikke spørges, er svaret `{found: false, unavailable: true}`."""
     if not off.valid_ean(ean):
         return JSONResponse({"found": False, "error": "Ugyldig stregkode."}, status_code=400,
                             headers=SECURITY_HEADERS)
@@ -655,7 +661,10 @@ async def ean_lookup(request: Request, ean: str) -> JSONResponse:
         hit = off.find_local(app.state.conn, ean)
     if hit is None:
         settings: Settings = app.state.app_settings
-        hit = await anyio.to_thread.run_sync(lambda: off.lookup_ean(ean, enabled=settings.off_lookup))
+        try:
+            hit = await anyio.to_thread.run_sync(lambda: off.lookup_ean(ean, enabled=settings.off_lookup))
+        except off.Unavailable:
+            return JSONResponse({"found": False, "ean": ean, "unavailable": True}, headers=SECURITY_HEADERS)
     if hit is None:
         return JSONResponse({"found": False, "ean": ean}, headers=SECURITY_HEADERS)
     async with app.state.db_lock:

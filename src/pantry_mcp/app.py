@@ -14,11 +14,13 @@ adgang til forbindelsen med én lås: MCP-kald via `serialize_db_access`, REST v
 import json
 import logging
 import math
+import os
 import sqlite3
 import sys
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any, TextIO
 from urllib.parse import urlsplit
 
@@ -27,15 +29,17 @@ import uvicorn
 from fastapi import FastAPI, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from mcp.server.context import CallNext, HandlerResult, ServerRequestContext
 from mcp.server.mcpserver import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
-from starlette.types import ASGIApp, Receive, Scope, Send
+from starlette.datastructures import MutableHeaders
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from pantry_mcp import auth, webapp
 from pantry_mcp.auth import PantryOAuthProvider, bearer_ok, build_oauth
 from pantry_mcp.config import MIN_SECRET_LENGTH, Settings
+from pantry_mcp.domain import error
 from pantry_mcp.server import build_server
 from pantry_mcp.services.tx import transaction
 
@@ -209,6 +213,31 @@ class RequestLog:
                 log.info("request", extra={"fields": fields})
 
 
+class SecurityHeaders:
+    """Appens sikkerhedsheaders på alle svar, også FastAPI's egne fejlsvar, /static og /healthz. En header,
+    som svaret selv har sat (fx OAuth-sidernes strengere CSP), bliver stående."""
+
+    # /static skal kunne caches. Appens sider sætter selv no-store.
+    HEADERS = {k: v for k, v in webapp.SECURITY_HEADERS.items() if k != "Cache-Control"}
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        async def send_with_headers(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                headers = MutableHeaders(scope=message)
+                for name, value in self.HEADERS.items():
+                    headers.setdefault(name, value)
+            await send(message)
+
+        await self.app(scope, receive, send_with_headers)
+
+
 # --- App -----------------------------------------------------------------------------------
 
 
@@ -216,6 +245,15 @@ async def validation_error(_: Request, exc: RequestValidationError) -> JSONRespo
     """FastAPI's 422-svar, men med nan og inf som tekst. JSON kan ikke bære dem, så standardsvaret giver 500."""
     detail = jsonable_encoder(exc.errors(), custom_encoder={float: lambda x: x if math.isfinite(x) else str(x)})
     return JSONResponse({"detail": detail}, status_code=422)
+
+
+async def too_large(request: Request, _: Exception) -> Response:
+    """Et heltal ud over SQLite's eller datoernes grænser (fx /api/v1/stock/99999999999999999999) er en fejl
+    i forespørgslen, ikke på serveren."""
+    message = "Et af tallene i forespørgslen er for stort."
+    if webapp.is_app_path(request.url.path):
+        return webapp.message_page(request, 400, "Ugyldigt tal", message)
+    return JSONResponse(error(message), status_code=400)
 
 
 def create_app(settings: Settings) -> FastAPI:
@@ -267,6 +305,7 @@ def create_app(settings: Settings) -> FastAPI:
 
     app.include_router(api_v1)
     app.add_exception_handler(RequestValidationError, validation_error)
+    app.add_exception_handler(OverflowError, too_large)
     if oauth is not None:
         app.router.routes.extend(oauth.routes())
     app.state.oauth = oauth
@@ -276,6 +315,7 @@ def create_app(settings: Settings) -> FastAPI:
     app.mount("/", mcp_app)  # Sidst: FastAPI-ruterne vinder; MCP-appen ejer `/mcp`.
     app.add_middleware(AccessGuard, token=settings.token, oauth=oauth)
     app.add_middleware(RequestLog)
+    app.add_middleware(SecurityHeaders)
     return app
 
 
@@ -286,4 +326,23 @@ def run(settings: Settings) -> None:
     except UnsafeConfig as e:
         log.error(str(e))
         raise SystemExit(f"pantry-mcp serve: {e}") from None
+    except (sqlite3.OperationalError, PermissionError):
+        target = _unwritable(settings.db_path)
+        if target is None:
+            raise
+        message = f"Pantry kan ikke skrive i {target}."
+        if hasattr(os, "getuid"):
+            message += (f" Pantry kører som uid {os.getuid()}. Er det en bind-mount i Docker, så giv mappen på værten "
+                        f"samme ejer (chown -R {os.getuid()} <mappen>), eller brug et named volume.")
+        log.error(message)
+        raise SystemExit(f"pantry-mcp serve: {message}") from None
     uvicorn.run(app, host=settings.host, port=settings.port, log_config=None, access_log=False)
+
+
+def _unwritable(db_path: Path) -> Path | None:
+    """Databasen eller den nærmeste mappe, der findes, hvis Pantry ikke må skrive i den."""
+    folder = next(p for p in db_path.parents if p.exists())
+    for target in (db_path, folder):
+        if target.exists() and not os.access(target, os.W_OK):
+            return target
+    return None

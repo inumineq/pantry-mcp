@@ -66,6 +66,16 @@ def test_check_recipe_converts_mass_and_marks_uncertain_counts(conn):
     assert "antal" in coconut["note"]
 
 
+def test_grams_against_packs_count_as_one_pack(conn):
+    beef = add(conn, "Hakket oksekød", 3, "køl", unit="pakke")
+    lasagne = [{"name": "hakket oksekød", "quantity": 400, "unit": "g"}]
+    check = recipes.check_recipe(conn, lasagne)
+    assert ([h["uncertain"] for h in check["have"]], check["partial"]) == ([True], [])
+    res = recipes.consume_recipe(conn, lasagne, dry_run=False)
+    assert res["consumed"][0]["shortfall"] == 0.0
+    assert stock.stock_view(conn, beef["id"])["quantity"] == 2.0
+
+
 def test_check_recipe_respects_reservations(conn):
     eggs = add(conn, "Æg", 6, "køl")
     conn.execute("INSERT INTO meal_plans (title, start_date, end_date, source, created_at)"

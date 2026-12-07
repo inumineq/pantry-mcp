@@ -106,6 +106,16 @@ Porten lytter kun på `127.0.0.1`. Til andre enheder: brug C eller D. Sæt ikke 
 Har du klonet repoet, så kør i stedet `docker compose -f deploy/compose.yaml up -d` fra roden, evt.
 med `deploy/.env`.
 
+Databasen ligger i volumet `pantry-data`. Vil du hellere have den i en mappe på værten
+(`./data:/data` i stedet for `pantry-data:/data`), så skal mappen ejes af uid 10001, som Pantry
+kører som i containeren:
+
+```bash
+mkdir data && sudo chown 10001 data
+```
+
+Ellers stopper Pantry med en besked om, at den ikke kan skrive i `/data`.
+
 ## C. Med Tailscale
 
 [Tailscale](https://tailscale.com) giver dine egne enheder adgang via HTTPS uden at åbne porte i

@@ -28,7 +28,7 @@ Alt, du gør i appen, står i historikken med appen som kilde og enhedens navn.
 ### Fortryd
 
 Når du trykker Brugt, Halvt, flytter eller kasserer en vare, viser appen ændringen med det samme
-og en besked med knappen **Fortryd** i fem sekunder. Først derefter sendes ændringen til serveren.
+og en besked med knappen **Fortryd** i otte sekunder. Først derefter sendes ændringen til serveren.
 Skifter du side eller lukker appen inden da, sendes den med det samme. Trykker du Fortryd, er der
 intet sket, og historikken får ingen linje.
 
@@ -193,8 +193,9 @@ vises den almindelige visning. Med `token` skal enheden være logget ind først.
 
 På siden Tilføj: tryk **Scan stregkode**, og hold stregkoden inden for rammen. I Pak en levering
 ud åbner scanneren af sig selv ved hver vare. Scanneren læser EAN-13, EAN-8, UPC-A og UPC-E, også
-når stregkoden står på højkant. Når koden er læst, bliver rammen grøn, telefonen vibrerer og
-bipper, og scanneren lukker.
+når stregkoden står på højkant. Når koden er læst, bliver rammen grøn, og nummeret står i
+billedet. Telefonen bipper, hvis lyden er slået til, og på Android vibrerer den også. iPhone kan
+ikke vibrere fra en webapp. Derefter lukker scanneren.
 
 Scanneren bruger browserens indbyggede stregkodelæser (`BarcodeDetector`), hvor den findes. Det
 gør den i Chrome på Android. Ellers bruger den et medfølgende bibliotek (ZXing), fx i Safari på
@@ -205,7 +206,9 @@ telefon.
 Kan kameraet det, viser scanneren knapperne **Lys** (lommelygte) og **2×** (zoom). På mange
 telefoner findes de ikke, især på iPhone.
 
-Under kamerabilledet kan du altid skrive nummeret under stregkoden i hånden.
+Under kamerabilledet kan du altid skrive nummeret under stregkoden i hånden (8, 12, 13 eller 14
+cifre). Appen tjekker det sidste ciffer, kontrolcifferet, så en tastefejl bliver fanget, før
+nummeret slås op.
 
 En fundet stregkode slås op:
 
@@ -213,7 +216,8 @@ En fundet stregkode slås op:
 2. derefter i [Open Food Facts](https://world.openfoodfacts.org), medmindre `OFF_LOOKUP=false`.
 
 Navn, kategori og en foreslået zone udfyldes. Er stregkoden ukendt, skriver du navnet selv. Næste
-gang genkendes den.
+gang genkendes den. Kan serveren ikke nå Open Food Facts inden for 4 sekunder, skriver appen det i
+stedet for at kalde stregkoden ukendt. Så skriver du også navnet selv.
 
 Kameraet kræver HTTPS (eller `localhost`) og din tilladelse i browseren. Går det galt, skriver
 scanneren hvorfor:

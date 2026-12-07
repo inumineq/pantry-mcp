@@ -37,8 +37,13 @@ def migrate(conn: sqlite3.Connection) -> int:
     for version, sql in _migrations():
         if version <= current:
             continue
-        conn.execute("BEGIN")
+        conn.execute("BEGIN IMMEDIATE")
         try:
+            # En anden proces (server, import-baseline) kan være nået først, mens vi ventede på låsen.
+            current = conn.execute("SELECT MAX(version) FROM schema_version").fetchone()[0] or 0
+            if version <= current:
+                conn.execute("COMMIT")
+                continue
             for statement in _split(sql):
                 conn.execute(statement)
             conn.execute("INSERT INTO schema_version (version) VALUES (?)", (version,))

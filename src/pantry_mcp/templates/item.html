@@ -13,6 +13,7 @@
       <p class="when"><span class="swatch" aria-hidden="true"></span>{{ f.label }}</p>
     </div>
     <p class="amount"><span class="mono">{{ item.quantity|num }} {{ item.unit }}</span>{% if item.label_code %}<span class="code mono">{{ item.label_code }}</span>{% endif %}</p>
+    <form method="dialog" class="sheet-close"><button class="square" aria-label="Luk">{{ icon("close") }}</button></form>
   </header>
   {% if item.note or item.reserved or item.brand %}
   <p class="facts">{% if item.brand %}{{ item.brand }}{% endif %}{% if item.brand and (item.note or item.reserved) %} · {% endif %}{% if item.note %}{{ item.note }}{% endif %}{% if item.note and item.reserved %} · {% endif %}{% if item.reserved %}{{ item.reserved|num }} {{ item.unit }} er reserveret til madplanen{% endif %}</p>
