@@ -20,6 +20,7 @@ er desuden `HttpOnly` og `SameSite=Lax`. Siderne må ikke vises i en frame.
 
 import hashlib
 import hmac
+import math
 import sqlite3
 from collections.abc import AsyncIterator
 from datetime import date
@@ -278,8 +279,6 @@ def _htmx(request: Request) -> bool:
 
 
 def _number(text: str | None) -> float | None:
-    import math
-
     if text is None or not text.strip():
         return None
     try:
