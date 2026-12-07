@@ -224,10 +224,39 @@ Kildeværdien i `stock_events.source` og `meal_plans.source` er `'app'` (`Source
 rettet direkte i `001_init.sql` som en engangsundtagelse fra reglen om migrationer, fordi ingen
 version var udgivet. Fra første udgivelse gælder reglen igen uden undtagelser.
 
-Appens adgang følger API'et: bearer (statisk eller OAuth), ellers en cookie fra `/app/login`
-(login-link med token eller OAuth-adgangskoden). Cookien er en HMAC med nøglen i tabellen
-`app_secret` (migration 003). `pantry-mcp revoke-all` sletter OAuth-tokens og -koder og skifter
-nøglen.
+Appens adgang følger API'et: bearer (statisk eller OAuth), ellers en cookie fra `/app/login`.
+Cookien fra login-linket er en HMAC med nøglen i tabellen `app_secret` (migration 003). Fra 0.2
+er login bygget om, se næste afsnit.
+
+## 0.2 · Adgang uden .env og enheder (migration 004)
+
+- **Hemmeligheder.** `auth.resolve` udfylder token og adgangskode fra `access_secrets`, hvor
+  miljøet ikke har dem. Første start uden `PANTRY_TOKEN` og `PANTRY_OAUTH_PASSWORD` laver begge.
+  Miljøet vinder altid, og en installation med værdier i miljøet gemmer intet. Tilstanden uden
+  token, hvor serveren kun svarede på localhost, findes ikke længere: uden token kræves OAuth.
+  `create_app` kører `resolve` og `check_settings` i én transaktion, så en afvist konfiguration
+  ikke gemmer noget.
+- **Opsætning.** `auth.Setup` holder engangskoden i hukommelsen og logges ved start.
+  `/app/opsaetning` er åben, så længe den gemte adgangskode ikke er valgt (`setup_done_at IS
+  NULL`), adgangskoden ikke kommer fra miljøet, og `PANTRY_APP_AUTH=token`. Derefter 404.
+- **`auth.Gate`.** En hemmelighed med spærring pr. afsender. Adgangskoden har én Gate, som
+  `/app/login` og OAuth's `/login` deler (`app.state.password`). Opsætningskoden har sin egen.
+- **Enheder** (`devices.py`, `access_devices`). Én pr. browser, der logger ind. Cookien
+  `pantry_app` er tilfældig, og kun dens SHA-256 gemmes. `webapp.require_access` sætter
+  `domain.ACTOR` til enhedens navn, og `stock._log` bruger det, når kaldet ikke selv giver
+  `actor`. Nye skrivninger gennem `_log` får dermed navnet uden ændringer.
+- **Invitationer** (`access_invites`). Til én enhed, én gang, 15 minutter. GET på
+  `/app/invitation/{kode}` viser kun siden; POST indløser. QR-koden er SVG fra `segno`.
+- **Overgang.** Cookies fra login-linket `/app/login?token=…` virker stadig, og linket giver
+  stadig en cookie, men står ikke længere i docs. Fjern det i en senere version.
+- `revoke_all` sletter også enheder og invitationer. `access_*` udelades af `/api/v1/export`.
+- Nye stier i appen bruger `url_for(...).path` i skabeloner og `request.url_for(...)` i Python,
+  så de kan få et præfiks (Home Assistant ingress).
+- **Regler fra sikkerhedsgennemgangen.** Token og adgangskode fra miljøet under 16 tegn afvises,
+  når andre end maskinen kan nå serveren (M2). `PANTRY_APP_AUTH=none` svarer kun på localhost,
+  værten fra `PANTRY_PUBLIC_URL` og `PANTRY_ALLOWED_HOSTS` (L1). Samtykkesiden fremhæver
+  modtagerens vært og advarer, hvis den ikke er claude.ai eller claude.com, og `/register` har en
+  grænse pr. afsender (L10). CSRF-tjekket udfylder standardporten (L14).
 
 ## (Historisk overskrift) Planlægges, når fase 2 er merget.
 

@@ -14,7 +14,7 @@ Menuen nederst har fem punkter: Lager, Indkøb, Tilføj, Bekræft og Optæl.
 
 | Side | Indhold |
 | --- | --- |
-| Lager | Varer, der snart skal bruges, antal varer pr. zone og genveje til resten: Pak en levering ud, historikken og introduktionen. |
+| Lager | Varer, der snart skal bruges, antal varer pr. zone og genveje til resten: Pak en levering ud, historikken, telefoner og enheder og introduktionen. |
 | Zone | Varerne i en zone, grupperet efter kategori, med farve for holdbarhed. Hver vare har knapperne Brugt og Halvt. Knappen med de tre prikker åbner et ark, hvor du også kan flytte varen til en anden zone eller kassere den med årsag. |
 | Tilføj | Ny vare med mængde, enhed, zone, holdbarhed og kategori. Navnefeltet foreslår kendte varer. Scanner stregkoder. |
 | Pak en levering ud | Flere varer i træk. Scan eller skriv en vare, tjek mængde og zone, og tryk Næste vare. Til sidst viser appen, hvad der blev lagt i hver zone. |
@@ -23,7 +23,7 @@ Menuen nederst har fem punkter: Lager, Indkøb, Tilføj, Bekræft og Optæl.
 | Optæl | Gå en zone igennem vare for vare: stadig der, væk eller ny mængde. |
 | Historik | De seneste 100 hændelser med kilde (assistenten, appen, import, madplan) og kasserede varer pr. måned. |
 
-Alt, du gør i appen, står i historikken med appen som kilde.
+Alt, du gør i appen, står i historikken med appen som kilde og enhedens navn.
 
 ### Fortryd
 
@@ -49,40 +49,74 @@ under **Sådan bruger du appen** på siden Lager eller på `/app/velkommen`.
 
 ### `token` (standard)
 
-Appen følger samme regler som `/mcp` og `/api/v1`. Den accepterer:
+Appen kræver login. Hver telefon og browser, der logger ind, er en enhed med sit eget navn, fx
+"Annes iPhone". Navnet står i historikken ved det, enheden gør. Appen accepterer:
 
-- headeren `Authorization: Bearer <PANTRY_TOKEN>`,
-- et OAuth-adgangstoken som bearer, når OAuth er slået til ([claude-ai.md](claude-ai.md)),
-- en cookie, som browseren får ved login på `/app/login`.
+- en enheds cookie, som browseren får ved opsætningen, ved login med adgangskoden eller fra en
+  invitation. Cookien gælder i 400 dage,
+- headeren `Authorization: Bearer <token>` med Pantrys token,
+- et OAuth-adgangstoken som bearer, når OAuth er slået til ([claude-ai.md](claude-ai.md)).
 
-Du logger ind på én af to måder: med login-linket (kræver `PANTRY_TOKEN`) eller med adgangskoden
-(kræver OAuth). Cookien gælder i 400 dage for begge.
+#### Første gang
 
-#### Login-linket
+Starter Pantry uden `PANTRY_TOKEN` og `PANTRY_OAUTH_PASSWORD`, laver serveren selv et langt token og
+en adgangskode og gemmer dem i databasen. Du skal ikke redigere `.env`. Indtil du har valgt
+adgangskoden, beder appen om opsætning:
 
-Login-linket indeholder `PANTRY_TOKEN`:
+1. Find engangskoden i serverens log, fx med `docker compose logs pantry`:
 
-```text
-https://pantry.<dit-tailnet>.ts.net/app/login?token=<PANTRY_TOKEN>
+   ```text
+   Pantry er ikke sat op. Åbn /app/opsaetning på serverens adresse, fx http://localhost:8000/app/opsaetning, og skriv engangskoden HXRT-4MKP-Q9WD.
+   ```
+
+2. Åbn `/app/opsaetning` på serverens adresse, og skriv koden.
+3. Vælg adgangskoden (mindst 16 tegn, fx fire tilfældige ord) og et navn til enheden. Browseren er
+   nu logget ind.
+4. Siden viser de næste trin: tilføj telefonerne, og forbind Claude. Er `PANTRY_PUBLIC_URL` sat, står
+   adressen til connectoren der.
+
+Når adgangskoden er valgt, er opsætningssiden lukket for altid. Uden koden kan ingen bruge den, og
+koden står kun i loggen. Genstarter serveren før opsætningen, laver den en ny kode.
+
+Værdier i miljøet vinder altid over dem, Pantry har lavet. Har du glemt adgangskoden, så sæt
+`PANTRY_OAUTH_PASSWORD`, og genstart. `pantry-mcp token` viser tokenet, fx til Claude Code eller
+scripts mod `/api/v1`.
+
+#### Tilføj en telefon
+
+1. Åbn appen på en enhed, der er logget ind, og vælg **Telefoner og enheder** på siden Lager.
+2. Skriv telefonens navn, og tryk **Lav QR-kode**.
+3. Scan koden med telefonens kamera. Du kan også sende linket under koden i en besked.
+4. Telefonen åbner en side med knappen **Log ind**. Tryk på den. Telefonen er nu logget ind.
+
+En invitation virker én gang og udløber efter et kvarter. Telefonen skal kunne nå serveren, fx med
+Tailscale-appen på samme tailnet ([tailscale.md](tailscale.md#andre-i-husstanden)). Brug Safari på
+iPhone, og læg først appen på hjemmeskærmen bagefter ([På hjemmeskærmen](#på-hjemmeskærmen)).
+
+Er ingen enhed logget ind endnu, fx på en installation med kun `PANTRY_TOKEN`, så lav invitationen på
+serveren:
+
+```bash
+pantry-mcp invite --name "Annes iPhone" --url https://pantry.<dit-tailnet>.ts.net
 ```
 
-Sådan giver du fx din partner adgang fra telefonen:
+Kommandoen viser QR-koden i terminalen. Uden `--url` bruger den `PANTRY_PUBLIC_URL`. I Docker:
+`docker compose exec pantry pantry-mcp invite …`.
 
-1. Telefonen skal kunne nå serveren, fx med Tailscale-appen på samme tailnet
-   ([tailscale.md](tailscale.md#andre-i-husstanden)).
-2. Send login-linket ad en sikker kanal. Åbn det én gang i telefonens browser.
-3. Browseren sendes videre til `/app/`, og tokenet forsvinder fra adresselinjen. Cookien gælder i
-   400 dage.
+#### Enheder
 
-Linket indeholder `PANTRY_TOKEN`. Det samme token giver fuld adgang til `/mcp` og `/api/v1`, så giv
-kun linket til personer, du stoler på med hele lageret. Skifter du `PANTRY_TOKEN` og genstarter, er
-alle telefoner logget ud, og alle skal have et nyt link.
+**Telefoner og enheder** viser alle enheder, der er logget ind, og hvornår de sidst blev brugt.
+**Log ud** logger én enhed ud med det samme. De andre er stadig logget ind. Er en telefon blevet
+væk, så log den ud her.
+
+Telefoner, der loggede ind med login-linket før version 0.2, er stadig logget ind, men står ikke på
+listen. De logges ud med `pantry-mcp revoke-all`. Brug invitationer til nye telefoner.
 
 #### Adgangskoden
 
-Er OAuth slået til (`PANTRY_PUBLIC_URL` og `PANTRY_OAUTH_PASSWORD`), viser `/app/login` en formular.
-Skriv `PANTRY_OAUTH_PASSWORD`, og browseren sendes videre til `/app/`. Det virker også uden
-`PANTRY_TOKEN`, så en offentlig server med kun OAuth behøver ikke et statisk token for at bruge appen.
+Adgangskoden er den, du valgte ved opsætningen, eller `PANTRY_OAUTH_PASSWORD`. På `/app/login`
+skriver du den og et navn til enheden. Skriver du intet navn, gætter appen ud fra browseren, fx
+"iPhone".
 
 Formularen deler spærringen med OAuth-login, og spærringen gælder pr. afsender. Efter 10 forkerte
 adgangskoder inden for et kvarter fra samme adresse afvises login fra den adresse i et kvarter, både
@@ -93,11 +127,6 @@ nginx foran `pantry-mcp serve`) er adressen den, proxyen skriver sidst i `X-Forw
 proxyen ikke den header, deler alle ét loft på 30 forkerte forsøg. Med `compose.yaml` kommer alle
 forbindelser fra Dockers netværk og ikke fra samme maskine, så der deler alle loftet på 10.
 
-#### Uden token og OAuth
-
-Uden `PANTRY_TOKEN` og uden OAuth (kun muligt, når du selv kører `pantry-mcp serve` på `127.0.0.1`)
-kan appen kun åbnes på serveren selv.
-
 ### Log alle ud
 
 ```bash
@@ -107,10 +136,10 @@ pantry-mcp revoke-all
 (I Docker: `docker compose exec pantry pantry-mcp revoke-all`. Tilføj `-f compose.tailscale.yaml`
 efter `docker compose` i Tailscale-varianten.)
 
-Kommandoen skifter nøglen bag appens cookies, så alle telefoner og browsere er logget ud med det
-samme, også mens serveren kører. Den sletter samtidig alle OAuth-tokens og ubrugte login-koder og
-skriver, hvor mange den slettede. `PANTRY_TOKEN` virker stadig. Bagefter logger hver enhed ind igen
-med login-linket eller adgangskoden.
+Kommandoen logger alle telefoner og browsere ud med det samme, også mens serveren kører. Den sletter
+alle enheder, ubrugte invitationer, OAuth-tokens og ubrugte login-koder og skriver, hvor mange den
+slettede. Tokenet og adgangskoden virker stadig. Bagefter logger hver enhed ind igen med
+adgangskoden eller en invitation fra `pantry-mcp invite`.
 
 ### `none`
 
@@ -121,26 +150,32 @@ Serveren starter kun med `none`, når `PANTRY_HOST=127.0.0.1`, dvs. når Pantry 
 proxy på samme maskine, og `PANTRY_PUBLIC_URL` ikke er sat. I praksis betyder det sidecar-varianten
 `compose.tailscale.yaml` med `serve.json`. Adgangen til dit tailnet er så adgangskontrollen.
 
+Appen svarer kun på `localhost` og på de værter, du skriver i `PANTRY_ALLOWED_HOSTS`, fx
+`PANTRY_ALLOWED_HOSTS=pantry.<dit-tailnet>.ts.net`. Ellers kunne en fremmed hjemmeside bruge appen
+gennem din browser (DNS rebinding). Afviser appen med "Ukendt adresse", så tilføj adressen, og
+genstart.
+
 Brug ikke `none` sammen med Tailscale Funnel (`serve.funnel.json`), heller ikke uden
 `PANTRY_PUBLIC_URL`: så er appen åben for hele internettet. Serveren kan ikke selv se, om Funnel er
 slået til.
 
 ## På hjemmeskærmen
 
-Åbn appen i telefonens browser (log ind først, hvis du bruger `token`), og:
+Log ind i telefonens browser først, hvis du bruger `token`. Åbn derefter appen, og:
 
 - iPhone og iPad (Safari): tryk på Del, og vælg Føj til hjemmeskærm.
 - Android (Chrome): åbn menuen, og vælg Føj til startskærm eller Installér app. Tilbyder Chrome
   selv at installere appen, viser introduktionen også knappen **Installér nu**.
 
+Rækkefølgen betyder noget på iPhone. Siden iOS 17.2 kopierer Safari sine cookies til appen, når du
+lægger den på hjemmeskærmen, så appen er logget ind fra start
+([WebKit](https://webkit.org/blog/14787/webkit-features-in-safari-17-2/)). Lagde du appen på
+hjemmeskærmen før login, så slet den, log ind i Safari, og læg den på igen.
+
 Appen åbner derefter på `/app/` uden adresselinje, i lyst eller mørkt udseende efter telefonens
 indstilling. Holder du fingeren på ikonet, er der på Android genveje til Tilføj vare, Pak en levering ud og Indkøb.
 
 Appen virker kun, mens telefonen kan nå serveren. Den gemmer ikke lageret på telefonen.
-
-Beder appen på hjemmeskærmen om login, selvom browseren er logget ind, har den sine egne cookies.
-Det kan ske på iPhone. Brug så et bogmærke i browseren i stedet, eller `PANTRY_APP_AUTH=none` på dit
-tailnet.
 
 ## Kiosk-mode
 
@@ -196,11 +231,16 @@ Billederne forlader ikke telefonen.
 
 ## Fejlfinding
 
-- **"Log ind":** åbn login-linket på denne enhed, eller log ind med adgangskoden på `/app/login`, hvis
-  OAuth er slået til. Har nogen kørt `pantry-mcp revoke-all`, skal alle logge ind igen.
-- **"Forkert login-link":** tokenet i linket passer ikke med `PANTRY_TOKEN`. Bed om et nyt link.
+- **"Log ind":** log ind med adgangskoden på `/app/login`, eller bed om en invitation fra en enhed, der
+  er logget ind. Har nogen kørt `pantry-mcp revoke-all`, skal alle logge ind igen.
+- **"Pantry er ikke sat op endnu":** opsætningen mangler. Se [Første gang](#første-gang).
+- **"Invitationen virker ikke":** den er brugt eller mere end et kvarter gammel. Bed om en ny.
+- **Appen på hjemmeskærmen beder om login, selvom Safari er logget ind:** appen blev lagt på
+  hjemmeskærmen før login. Slet den, og læg den på igen fra Safari.
 - **"For mange forkerte forsøg. Vent et kvarter.":** spærringen efter forkerte adgangskoder. Vent, eller
   genstart serveren.
 - **"Afvist":** en handling blev sendt fra en anden adresse end den, appen er åbnet på. Åbn appen på serverens rigtige adresse, og prøv igen.
 - **Serveren starter ikke med `none`:** `PANTRY_HOST` er ikke `127.0.0.1`. Brug
   `compose.tailscale.yaml`, eller gå tilbage til `token`.
+- **"Ukendt adresse" med `none`:** adressen står ikke i `PANTRY_ALLOWED_HOSTS`. Tilføj den, og
+  genstart.
