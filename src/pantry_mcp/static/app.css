@@ -302,6 +302,7 @@ dialog.sheet:not([open]) { transform: translateY(100%); }
 dialog.sheet::backdrop { background: var(--scrim); transition: opacity .3s, overlay .3s allow-discrete, display .3s allow-discrete; opacity: 1; }
 dialog.sheet:not([open])::backdrop { opacity: 0; }
 @starting-style { dialog.sheet[open]::backdrop { opacity: 0; } }
+html:has(dialog.sheet[open]) { overflow: hidden; }
 @media (min-width: 561px) { dialog.sheet { border-inline: 1px solid var(--ink); } }
 .sheet-grab { display: grid; place-items: center; height: 24px; touch-action: none; cursor: grab; }
 .sheet-grab span { width: 40px; height: 4px; background: var(--soft); }
