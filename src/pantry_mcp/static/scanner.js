@@ -428,7 +428,7 @@
     }
   });
   addEventListener("pagehide", stop);
-  document.addEventListener("htmx:beforeSwap", stop);
+  document.addEventListener("htmx:beforeSwap", (event) => { if (event.detail.target === document.body) stop(); });
 
   // "Pak ud" åbner scanneren af sig selv ved hver ny vare.
   function auto() {
