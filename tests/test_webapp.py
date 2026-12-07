@@ -372,12 +372,6 @@ def test_none_mode_opens_the_app_but_not_the_api(make_client):
     assert client.post("/mcp").status_code == 401
 
 
-def test_none_mode_with_oauth_still_keeps_the_api_closed(make_client):
-    client = with_oauth(make_client, app_auth="none")
-    assert client.get("/app/").status_code == 200
-    assert client.get("/api/v1/locations").status_code == 401
-
-
 def test_without_token_or_oauth_the_app_is_localhost_only(make_client):
     client = make_client(token=None)
     assert client.get("/app/").status_code == 200

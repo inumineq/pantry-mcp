@@ -34,6 +34,9 @@ PANTRY_PUBLIC_URL=https://pantry.<dit-tailnet>.ts.net
 PANTRY_OAUTH_PASSWORD=change-me
 ```
 
+`PANTRY_APP_AUTH` skal være `token` (standard). Med `none` nægter serveren at starte, fordi appen
+ellers ville være åben for hele internettet. Du logger ind i appen med `PANTRY_OAUTH_PASSWORD`.
+
 Hent `serve.funnel.json` til samme mappe som compose-filen, og genstart:
 
 ```bash

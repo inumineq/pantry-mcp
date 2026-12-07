@@ -88,6 +88,12 @@ def check_settings(settings: Settings) -> None:
             f"PANTRY_APP_AUTH=none kræver PANTRY_HOST={LOOPBACK} bag en proxy som Tailscale Serve; "
             f"ellers er appen åben for alle, der kan nå {settings.host}."
         )
+    if settings.app_auth == "none" and settings.public_url is not None:
+        raise UnsafeConfig(
+            f"PANTRY_APP_AUTH=none kan ikke bruges, når PANTRY_PUBLIC_URL er sat ({settings.public_url}): så er "
+            "appen åben for hele internettet. Sæt PANTRY_APP_AUTH=token (standard), og log ind på /app/login "
+            "med PANTRY_OAUTH_PASSWORD."
+        )
 
 
 def mount(app: FastAPI, settings: Settings) -> None:

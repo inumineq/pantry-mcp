@@ -112,11 +112,12 @@ Ingen login. Alle, der kan nå serveren, kan bruge appen. `/mcp` og `/api/v1` kr
 tokenet.
 
 Serveren starter kun med `none`, når `PANTRY_HOST=127.0.0.1`, dvs. når Pantry kun kan nås gennem en
-proxy på samme maskine. I praksis betyder det sidecar-varianten `compose.tailscale.yaml` med
-`serve.json`. Adgangen til dit tailnet er så adgangskontrollen.
+proxy på samme maskine, og `PANTRY_PUBLIC_URL` ikke er sat. I praksis betyder det sidecar-varianten
+`compose.tailscale.yaml` med `serve.json`. Adgangen til dit tailnet er så adgangskontrollen.
 
-Brug ikke `none` sammen med Tailscale Funnel (`serve.funnel.json`): så er appen åben for hele
-internettet.
+Brug ikke `none` sammen med Tailscale Funnel (`serve.funnel.json`), heller ikke uden
+`PANTRY_PUBLIC_URL`: så er appen åben for hele internettet. Serveren kan ikke selv se, om Funnel er
+slået til.
 
 ## På hjemmeskærmen
 
