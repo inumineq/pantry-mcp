@@ -1,6 +1,5 @@
 import re
 import sqlite3
-from itertools import permutations
 from urllib.parse import urljoin, urlsplit
 
 import pytest
@@ -8,10 +7,8 @@ from fastapi.testclient import TestClient
 
 from pantry_mcp.app import create_app
 from pantry_mcp.domain import LocationKind, PantryError
-from pantry_mcp.services import baseline, locations, matching, starter, stock
-from pantry_mcp.services.starter import Focus
-
-PACKAGE_UNITS = {"pakke", "pose", "dåse", "flaske", "glas", "stk"}
+from pantry_mcp.services import baseline, locations, starter, stock
+from pantry_mcp.services.starter import Focus, PackageUnit
 
 # --- fokus -------------------------------------------------------------------------------------
 
@@ -77,15 +74,14 @@ def test_every_item_has_a_zone_kind_an_amount_and_a_package_unit():
     for item in starter.pack().items:
         assert isinstance(item.zone, LocationKind), item
         assert item.quantity > 0 and item.min_quantity > 0, item
-        assert item.unit in PACKAGE_UNITS, item
+        assert isinstance(item.unit, PackageUnit), item
 
 
-def test_pack_names_are_unique_and_never_match_each_other():
-    """Er alle ord i ét navn hele ord i et andet ("Ost" og "Revet ost"), bliver de samme produkt."""
-    names = [i.name for i in starter.pack().items]
-    assert len({n.casefold() for n in names}) == len(names)
-    for a, b in permutations(names, 2):
-        assert not set(matching.words(a)) <= set(matching.words(b)), (a, b)
+def test_every_pack_name_becomes_its_own_product(conn):
+    names = sorted((i.name for i in starter.pack().items), key=lambda n: -len(n.split()))
+    result = starter.apply(conn, names, source="app")
+    assert [(i["name"], i["status"]) for i in result["items"]] == [(n, "added") for n in names]
+    assert sorted(i["product"] for i in result["items"]) == sorted(names)
 
 
 # --- startpakken lægges på lager ---------------------------------------------------------------

@@ -12,11 +12,11 @@ from pantry_mcp.services import baseline, meals, stock
 PLUGIN = Path(__file__).resolve().parent.parent / "plugin"
 SKILLS = sorted(PLUGIN.glob("skills/*/SKILL.md"))
 
-# Tools fra de valgfrie MCP'er, som skills må nævne. Alt andet i backticks skal findes i Pantry.
 HANDLEMCP_TOOLS = {"get_orders", "get_order", "compare_basket", "set_cart_quantities", "add_recipe_to_cart"}
-HANDLEMCP_FIELDS = {"delivery_start", "placed_at", "status", "line_total"}  # docs/handlemcp-format.md
+HANDLEMCP_FIELDS = {"delivery_start", "placed_at", "status", "line_total"}
 BANKMCP_TOOLS = {"get_transactions"}
-RESPONSE_FIELDS = {"missing", "location", "ambiguous", "new"}  # felter og statusværdier i Pantrys svar
+RESPONSE_FIELDS = {"missing", "location"}
+RESPONSE_STATUSES = {"ambiguous", "new"}
 
 
 def add(conn, name, quantity, location, **extra):
@@ -215,7 +215,8 @@ async def test_skill_names_only_existing_tools(server, skill):
     for t in tools:
         _schema_properties(t.input_schema, params)
     prompts = {p.name for p in await server.list_prompts()}
-    known = names | prompts | params | HANDLEMCP_TOOLS | HANDLEMCP_FIELDS | BANKMCP_TOOLS | RESPONSE_FIELDS
+    known = names | prompts | params | RESPONSE_FIELDS | RESPONSE_STATUSES
+    known |= HANDLEMCP_TOOLS | HANDLEMCP_FIELDS | BANKMCP_TOOLS
     body = skill.read_text().split("---", 2)[2]
     named = set(re.findall(r"`([a-z][a-z0-9_]*)`", body))
     assert named - known == set()

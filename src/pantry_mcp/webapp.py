@@ -715,12 +715,9 @@ def count_answer(
 
 
 # --- Kom i gang: fokus og startpakke -------------------------------------------------------
-# Fokus vælges på introduktionens sidste side eller på /fokus. Startpakken tilbyder kun zonetyper i
-# fokus, men lægger alt det på lager, der er sat flueben ved.
 
 
 def _focus_choice(conn: sqlite3.Connection) -> dict[str, Any]:
-    """Valgene til `_focus.html`. Uden gemt valg er "fryser og faste varer" valgt på forhånd."""
     return {"focus": starter.get_focus(conn) or starter.Focus.STAPLES, "focus_labels": starter.FOCUS_LABELS}
 
 

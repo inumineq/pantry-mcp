@@ -1,14 +1,4 @@
-"""Kom i gang: hvad husstanden vil holde styr på (fokus), og startpakken.
-
-Fokus er ét valg for hele husstanden, så alle telefoner er enige: kun fryseren, fryser og faste
-varer, eller det hele. Det afgør, hvilke zonetyper der er i fokus. Intet valg betyder alle
-zonetyper, så husstande fra før valget fandtes, ser appen som før.
-
-Startpakken (`data/starter_pack.json`) er typiske basisvarer, som husstanden sætter flueben ved.
-Fokus afgør kun, hvad der tilbydes. `apply` lægger de valgte på lager og giver dem en baseline.
-Navnene går gennem produktmatchingen, så et kendt produkt ("Letmælk 1,5% øko.") genbruges i stedet
-for at blive oprettet igen, og en gentagelse lægger intet nyt ind.
-"""
+"""Kom i gang: hvad husstanden vil holde styr på (fokus), og startpakken."""
 
 import functools
 import json
@@ -49,7 +39,6 @@ def get_focus(conn: sqlite3.Connection) -> Focus | None:
 
 
 def set_focus(conn: sqlite3.Connection, focus: str) -> Focus:
-    """Gem husstandens fokus. Et nyt valg erstatter det gamle."""
     try:
         chosen = Focus(focus)
     except ValueError:
@@ -63,11 +52,19 @@ def set_focus(conn: sqlite3.Connection, focus: str) -> Focus:
 
 
 def focus_zones(focus: Focus | None) -> tuple[LocationKind, ...]:
-    """Zonetyperne i fokus. Uden valg er alle zonetyper i fokus."""
     return FOCUS_ZONES[focus] if focus else tuple(LocationKind)
 
 
 # --- startpakken -------------------------------------------------------------
+
+
+class PackageUnit(StrEnum):
+    PAKKE = "pakke"
+    POSE = "pose"
+    DAASE = "dåse"
+    FLASKE = "flaske"
+    GLAS = "glas"
+    STK = "stk"
 
 
 @dataclass(frozen=True)
@@ -75,10 +72,10 @@ class StarterItem:
     name: str
     zone: LocationKind
     quantity: float
-    unit: str  # antal pakker (pose, dåse, stk), ikke mængde, ligesom ordreimport
+    unit: PackageUnit
     category: str
     min_quantity: float
-    variant: str | None  # None: grundlisten
+    variant: str | None
 
 
 @dataclass(frozen=True)
@@ -98,7 +95,8 @@ class StarterPack:
 def pack() -> StarterPack:
     raw = json.loads((resources.files("pantry_mcp") / "data" / "starter_pack.json").read_text(encoding="utf-8"))
     items = tuple(
-        StarterItem(name=i["name"], zone=LocationKind(i["zone"]), quantity=float(i["quantity"]), unit=i["unit"],
+        StarterItem(name=i["name"], zone=LocationKind(i["zone"]), quantity=float(i["quantity"]),
+                    unit=PackageUnit(i["unit"]),
                     category=i["category"], min_quantity=float(i.get("min", 1)), variant=i.get("variant"))
         for i in raw["items"]
     )
@@ -106,12 +104,9 @@ def pack() -> StarterPack:
 
 
 def offer(conn: sqlite3.Connection) -> dict[str, Any]:
-    """Det, startpakken tilbyder husstanden lige nu.
-
-    Svar: `{focus, sections: [{kind, zone, items}], variants: [{key, title, items}]}`. Hver vare er
+    """Svar: `{focus, sections: [{kind, zone, items}], variants: [{key, title, items}]}`. Hver vare er
     `{name, quantity, unit, zone, on_stock}`. Kun zonetyper i fokus, som husstanden har en zone til,
-    i zonernes rækkefølge. `unit` og `on_stock` kommer fra `apply` med `dry_run`, så siden viser det,
-    der faktisk ville ske: et kendt produkt beholder sin enhed.
+    i zonernes rækkefølge.
     """
     focus = get_focus(conn)
     zones = {kind: z for kind, z in _first_zones(conn).items() if kind in focus_zones(focus)}
@@ -163,7 +158,6 @@ def apply(conn: sqlite3.Connection, names: list[str], *, source: str, actor: str
 
 
 def _first_zones(conn: sqlite3.Connection) -> dict[LocationKind, dict[str, Any]]:
-    """Husstandens første zone af hver type, i zonernes rækkefølge. Startpakken lægger varerne der."""
     zones: dict[LocationKind, dict[str, Any]] = {}
     for z in stock.list_locations(conn):
         zones.setdefault(LocationKind(z["kind"]), z)
