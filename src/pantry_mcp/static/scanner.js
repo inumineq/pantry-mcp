@@ -20,6 +20,8 @@
     missing: ["Intet kamera fundet", "Enheden har ikke et kamera, appen kan bruge. Skriv nummeret under stregkoden i stedet."],
     busy: ["Kameraet er optaget", "En anden app bruger kameraet. Luk den, og prøv igen."],
     failed: ["Kameraet kunne ikke starte", "Prøv igen, eller skriv nummeret under stregkoden."],
+    black: ["Kameraet viser intet billede",
+      "iOS har en kendt fejl, der rammer apps på hjemmeskærmen. Luk Pantry helt ved at stryge appen væk, og åbn den igen. Hjælper det ikke, så åbn appen i Safari, eller skriv nummeret under stregkoden."],
   };
 
   let session = null; // { stream, track, caps, running } mens kameraet kører
@@ -112,7 +114,7 @@
 
   /** Starter bagkameraet. Strømmen hæftes på `mine` med det samme, så `stop()` kan slukke den,
    *  også hvis arket lukkes, før videoen er kommet i gang. */
-  async function openCamera(video, mine) {
+  async function openCamera(video, mine, retried = false) {
     const stream = await navigator.mediaDevices.getUserMedia({
       audio: false,
       video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } },
@@ -125,14 +127,48 @@
     video.setAttribute("playsinline", "");
     video.setAttribute("autoplay", "");
     video.muted = true;
-    video.srcObject = stream;
-    await video.play();
+    await attach(video, stream);
+    if (!(await firstFrame(video))) {
+      // Strømmen kører, men videoen får ingen billeder (WebKit-fejl 252465 i hjemmeskærms-apps).
+      // Først hæftes strømmen på igen; hjælper det ikke, prøves et helt nyt kamera én gang.
+      await attach(video, stream);
+      if (!(await firstFrame(video))) {
+        stream.getTracks().forEach((track) => track.stop());
+        if (!retried && session === mine) return openCamera(video, mine, true);
+        throw Object.assign(new Error("Intet billede fra kameraet"), { name: "NoFramesError" });
+      }
+    }
     const track = stream.getVideoTracks()[0];
     const caps = track.getCapabilities?.() || {};
     if (caps.focusMode?.includes("continuous")) {
       track.applyConstraints({ advanced: [{ focusMode: "continuous" }] }).catch(() => {});
     }
     return { track, caps };
+  }
+
+  async function attach(video, stream) {
+    video.srcObject = null;
+    video.srcObject = stream;
+    await video.play().catch(() => {});
+  }
+
+  /** Venter på det første billede fra kameraet. `false`, hvis intet kommer inden `ms`. */
+  function firstFrame(video, ms = 2500) {
+    return new Promise((resolve) => {
+      let waiting = true;
+      const finish = (ok) => { if (waiting) { waiting = false; resolve(ok); } };
+      setTimeout(() => finish(false), ms);
+      if (video.requestVideoFrameCallback) {
+        video.requestVideoFrameCallback(() => finish(true));
+      } else {
+        const poll = () => {
+          if (!waiting) return;
+          if (video.readyState >= 2 && video.videoWidth) finish(true);
+          else setTimeout(poll, 100);
+        };
+        poll();
+      }
+    });
   }
 
   /** `?scanner=debug`: viser motor, videoens størrelse og tilstand og kameraets indstillinger, så en
@@ -189,6 +225,7 @@
   }
 
   function errorKind(error) {
+    if (error.name === "NoFramesError") return "black";
     if (error.name === "NotAllowedError" || error.name === "SecurityError") return "denied";
     if (error.name === "NotFoundError" || error.name === "OverconstrainedError") return "missing";
     if (error.name === "NotReadableError" || error.name === "AbortError") return "busy";
@@ -226,7 +263,7 @@
       const zoom = $("[data-scan-zoom]", box);
       zoom.hidden = !(camera.caps.zoom && camera.caps.zoom.max >= 2);
       zoom.setAttribute("aria-pressed", "false");
-      if (new URLSearchParams(location.search).get("scanner") === "debug") debugReadout(mine, engine, video, status);
+      if (debugging()) debugReadout(mine, engine, video, status);
       loop(mine, engine, video);
     } catch (error) {
       if (session !== mine) return;
@@ -310,6 +347,26 @@
     form.elements.quantity.select?.();
   }
 
+  // En app på hjemmeskærmen har ingen adresselinje til `?scanner=debug`. Tre hurtige tryk på
+  // statuslinjen slår aflæsningen til og fra og huskes på enheden.
+  const DEBUG_KEY = "pantry:scanner-debug";
+  function debugging() {
+    if (new URLSearchParams(location.search).get("scanner") === "debug") return true;
+    try { return localStorage.getItem(DEBUG_KEY) === "1"; } catch { return false; }
+  }
+  let taps = [];
+  function tapStatus() {
+    const now = Date.now();
+    taps = [...taps.filter((t) => now - t < 800), now];
+    if (taps.length < 3) return;
+    taps = [];
+    try {
+      if (debugging()) localStorage.removeItem(DEBUG_KEY);
+      else localStorage.setItem(DEBUG_KEY, "1");
+    } catch { return; }
+    start();
+  }
+
   // --- Hændelser ---------------------------------------------------------------------------------
 
   function open() {
@@ -323,6 +380,7 @@
     if (event.target.closest("[data-scan-start]")) return open();
     if (event.target.closest("[data-scan-close]")) return dialog().close();
     if (event.target.closest("[data-scan-retry]")) return start();
+    if (event.target.closest("[data-scan-status]")) return tapStatus();
 
     const torch = event.target.closest("[data-scan-torch]");
     if (torch && session?.track) {

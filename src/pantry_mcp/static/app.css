@@ -323,6 +323,11 @@ main .item-sheet { padding-top: 4px; }
 /* WebKit (alle browsere på iPhone) tegner ikke kameraets <video> inde i et ark med transform:
    strømmen kører, men billedet er sort. Det åbne ark har derfor transform: none, og videoen får sit eget lag. */
 .scanner .sheet-head { align-items: center; margin-bottom: 12px; }
+/* Scannerens ark toner frem i stedet for at glide op. I en app på iPhonens hjemmeskærm bliver kameraet
+   sort, hvis videoen startes, mens den delvist er uden for skærmen (WebKit-fejl 252465). */
+dialog.sheet.scanner { transition: opacity .2s, overlay .2s allow-discrete, display .2s allow-discrete; }
+dialog.sheet.scanner:not([open]) { transform: none; opacity: 0; }
+@starting-style { dialog.sheet.scanner[open] { transform: none; opacity: 0; } }
 .viewfinder { position: relative; aspect-ratio: 4 / 3; background: var(--void); border: 1px solid var(--ink); overflow: hidden; }
 .viewfinder video { width: 100%; height: 100%; object-fit: cover; display: block; transform: translateZ(0); }
 .reticle { position: absolute; inset: 22% 9%; transition: inset .28s var(--out); }
