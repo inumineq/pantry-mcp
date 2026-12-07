@@ -296,13 +296,20 @@
     const lookedUp = lookup(code);
     setTimeout(async () => {
       stop();
-      await lookedUp;
-      if (box.open) box.close();
+      closeAndFocus(await lookedUp);
     }, window.Pantry?.reduced() ? 250 : HELD_MS);
+  }
+
+  // Det modale ark gør resten af siden inert, så feltet kan først få fokus, når arket er lukket.
+  function closeAndFocus(field) {
+    if (dialog().open) dialog().close();
+    field?.focus({ preventScroll: true });
+    field?.select?.();
   }
 
   // --- Opslag og formular ------------------------------------------------------------------------
 
+  /** Udfylder formularen og returnerer feltet, brugeren skal videre til. */
   async function lookup(ean) {
     const form = $("[data-scan-form]");
     if (!form) return;
@@ -324,15 +331,14 @@
       data = await resp.json();
     } catch {
       say("Opslaget fejlede. Skriv navnet selv.", false);
-      return;
+      return form.elements.name;
     } finally {
       document.dispatchEvent(new CustomEvent("pantry:scan", { detail: { ean } }));
     }
     if (!data.found) {
       say("Ukendt stregkode. Skriv navnet, så genkendes den næste gang.", false);
       form.elements.name.value = "";
-      form.elements.name.focus();
-      return;
+      return form.elements.name;
     }
     form.elements.name.value = data.name;
     if (data.category) {
@@ -344,8 +350,7 @@
     if (zone) zone.checked = true;
     const extra = [data.brand, data.quantity].filter(Boolean).join(", ");
     say(`Fundet: ${data.name}${extra ? ` (${extra})` : ""}`, true);
-    form.elements.quantity.focus({ preventScroll: true });
-    form.elements.quantity.select?.();
+    return form.elements.quantity;
   }
 
   // En app på hjemmeskærmen har ingen adresselinje til `?scanner=debug`. Tre hurtige tryk på
@@ -416,7 +421,7 @@
     hint.classList.remove("bad");
     form.reset();
     stop();
-    lookup(ean).then(() => dialog().close());
+    lookup(ean).then(closeAndFocus);
   });
 
   // Kameraet slukkes, når arket lukkes, siden skjules eller HTMX skifter side.
