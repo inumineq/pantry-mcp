@@ -40,7 +40,7 @@
     <li><a class="row" href="/app/indkoeb"><span class="grow">{% if shortage %}{{ shortage }} {{ 'vare' if shortage == 1 else 'varer' }} under baseline{% else %}Ingen varer under baseline{% endif %}</span>{{ icon("next", 18) }}</a></li>
     <li><a class="row" href="/app/optaelling"><span class="grow">Tæl lageret op</span>{{ icon("next", 18) }}</a></li>
     <li><a class="row" href="/app/historik"><span class="grow">Historik og madspild</span>{{ icon("next", 18) }}</a></li>
-    <li><a class="row" href="/app/velkommen"><span class="grow">Sådan bruger du appen</span>{{ icon("next", 18) }}</a></li>
+    <li><a class="row" href="/app/velkommen" hx-boost="false"><span class="grow">Sådan bruger du appen</span>{{ icon("next", 18) }}</a></li>
   </ul>
 </section>
 {% endif %}

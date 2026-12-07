@@ -320,6 +320,7 @@
     let data;
     try {
       const resp = await fetch(`/app/ean/${encodeURIComponent(ean)}`, { credentials: "same-origin" });
+      if (resp.status === 401) return location.assign("/app/login");
       data = await resp.json();
     } catch {
       say("Opslaget fejlede. Skriv navnet selv.", false);

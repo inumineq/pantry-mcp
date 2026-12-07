@@ -5,7 +5,7 @@
 {% if candidates %}
 <div class="choices stacked">
   {% for c in candidates %}
-  <form method="post" action="{{ action }}">
+  <form method="post" action="{{ action }}" hx-replace-url="true">
     {% for key in ('quantity', 'unit', 'location', 'best_before', 'category', 'ean') %}
     <input type="hidden" name="{{ key }}" value="{{ form[key] if form[key] is not none else '' }}">
     {% endfor %}
@@ -16,7 +16,8 @@
 </div>
 {% endif %}
 
-<form id="add-form" class="form" method="post" action="{{ action }}" autocomplete="off" data-scan-form>
+<form id="add-form" class="form" method="post" action="{{ action }}" autocomplete="off" data-scan-form
+      hx-replace-url="true" hx-disinherit="hx-replace-url">
   {% if varer is defined %}<input type="hidden" name="varer" value="{{ varer }}">{% endif %}
   <button type="button" class="scan-start" data-scan-start>
     <span class="scan-glyph">{{ icon("barcode", 28) }}</span>

@@ -56,6 +56,29 @@
     return { close, finish };
   }
 
+  // --- Svar, der ikke er en side fra appen ---------------------------------------------------------
+  // HTMX bytter kun appens egne sider ind (HTML med 2xx eller 4xx). En serverfejl, en proxys fejlside
+  // eller FastAPI's JSON-fejl ville ellers erstatte hele appen med rå tekst.
+
+  const toLogin = () => location.assign("/app/login");
+
+  document.addEventListener("htmx:beforeSwap", (event) => {
+    const { xhr } = event.detail;
+    if (xhr.status === 401) {
+      event.detail.shouldSwap = false;
+      toLogin();
+    } else if (event.detail.shouldSwap && !xhr.getResponseHeader("Content-Type")?.startsWith("text/html")) {
+      event.detail.shouldSwap = false;
+      event.detail.isError = true;
+    }
+  });
+  // Navneforslagene spørger serveren igen og igen, mens der skrives, så samme fejl vises kun én ad gangen.
+  const problem = (text) => {
+    if (![...document.querySelectorAll(".toast span")].some((span) => span.textContent === text)) toast(text);
+  };
+  document.addEventListener("htmx:responseError", () => problem("Pantry svarede med en fejl. Prøv igen."));
+  document.addEventListener("htmx:sendError", () => problem("Ingen forbindelse til Pantry. Tjek nettet, og prøv igen."));
+
   // --- Brugt, halvt, flyt, kassér: vis det med det samme, send det efter fortrydelsesfristen ------
 
   const pending = new Map(); // vare-id → { finish } for handlinger, der endnu ikke er sendt
@@ -98,7 +121,7 @@
     });
     const tpl = document.createElement("template");
     tpl.innerHTML = await resp.text();
-    return { ok: resp.ok, card: tpl.content.querySelector(".item") };
+    return { ok: resp.ok, status: resp.status, card: tpl.content.querySelector(".item") };
   }
 
   /** Returnerer false, hvis siden ikke viser varen (så sender browseren formularen selv). */
@@ -134,6 +157,7 @@
       pending.delete(id);
       let result;
       try { result = await send(form, body); } catch { result = { ok: false, card: null }; }
+      if (result.status === 401) return toLogin();
       const card = result.card;
       const shown = targets.find((el) => el.classList.contains("item"));
       if (!result.ok || !card) {
@@ -181,6 +205,22 @@
   addEventListener("pagehide", () => { pending.forEach((entry) => entry.finish()); });
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") pending.forEach((entry) => entry.finish());
+  });
+
+  // --- Et tryk sender én gang ----------------------------------------------------------------------
+  // HTMX stiller et tryk mere i kø, mens svaret er undervejs, og så bliver varen oprettet to gange.
+  // Knapperne er derfor slået fra imens.
+
+  const busy = (form, on) => form.querySelectorAll("button").forEach((button) => { button.disabled = on; });
+  document.addEventListener("htmx:beforeRequest", (event) => {
+    if (event.target instanceof HTMLFormElement) busy(event.target, true);
+  });
+  document.addEventListener("htmx:afterRequest", (event) => {
+    if (event.target instanceof HTMLFormElement) busy(event.target, false);
+  });
+  // Sender browseren selv, slås knapperne først fra bagefter, så den trykkede knaps værdi kommer med.
+  document.addEventListener("submit", (event) => {
+    setTimeout(() => { if (!event.defaultPrevented) busy(event.target, true); });
   });
 
   // --- Swipe til venstre på en vare = Brugt -------------------------------------------------------
@@ -458,7 +498,6 @@
   }
   document.addEventListener("DOMContentLoaded", init);
   document.addEventListener("htmx:afterSettle", (event) => { if (event.target === document.body) init(); });
-  document.addEventListener("htmx:historyRestore", init);
 
   window.Pantry = { toast, buzz, reduced };
 })();

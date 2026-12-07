@@ -1,4 +1,5 @@
 import dataclasses
+import re
 from datetime import timedelta
 
 import pytest
@@ -572,6 +573,44 @@ def test_first_visit_script_is_left_out_of_kiosk_and_denied_pages(client):
     assert denied.status_code == 401 and "/static/boot.js" not in denied.text
     assert 'aria-label="Hovedmenu"' not in denied.text
     assert "pantry.onboarded" in client.get("/static/boot.js").text
+
+
+def test_pages_without_the_menu_are_entered_and_left_with_a_full_page_load(client):
+    """Boostet navigation skifter kun indholdet i <body>; `bare`, `kiosk` og meta refresh ville blive hængende."""
+    def body(path, headers=AUTH):
+        return re.search(r"<body[^>]*>", client.get(path, headers=headers).text).group(0)
+
+    assert 'hx-boost="true"' in body("/app/")
+    assert 'hx-boost="false"' in body("/app/velkommen")
+    assert 'hx-boost="false"' in body("/app/?kiosk=1")
+    assert 'hx-boost="false"' in body("/app/", headers={})  # 401-siden
+    assert '<a class="row" href="/app/velkommen" hx-boost="false">' in client.get("/app/", headers=AUTH).text
+
+
+def test_an_expired_login_answers_401_to_htmx_and_fetch_so_the_app_can_send_the_user_to_login(client):
+    """En omdirigering ville blive fulgt i baggrunden, og login-siden ville havne inde i siden som indhold."""
+    item = fill(conn_of(client))["Letmælk"]["id"]
+    htmx = {"HX-Request": "true", "Origin": BASE}
+    for resp in (client.get("/app/produkter", params={"name": "mæ"}, headers=htmx, follow_redirects=False),
+                 client.post(f"/app/vare/{item}/brugt", headers=htmx, follow_redirects=False),
+                 client.get("/app/ean/5701234567892", follow_redirects=False)):
+        assert resp.status_code == 401, resp.request.url
+
+
+def test_only_the_apps_own_pages_are_html_so_htmx_swaps_nothing_else(client):
+    """HTMX bytter kun HTML ind. Appens fejlsider vises; FastAPI's egne fejl må ikke erstatte siden."""
+    def html(resp):
+        return resp.headers["content-type"].startswith("text/html")
+
+    unknown_zone = client.get("/app/zone/999", headers=AUTH)
+    no_quantity = client.post("/app/tilfoej", data={"name": "Letmælk", "quantity": ""}, headers=SAME)
+    assert (unknown_zone.status_code, no_quantity.status_code) == (404, 400)
+    assert html(unknown_zone) and html(no_quantity)
+
+    no_answer = client.post("/app/optaelling/1/1", data={}, headers=SAME)
+    no_route = client.get("/app/findes-ikke", headers=AUTH)
+    assert (no_answer.status_code, no_route.status_code) == (422, 404)
+    assert not html(no_answer) and not html(no_route)
 
 
 def test_overview_counts_open_questions(client):
