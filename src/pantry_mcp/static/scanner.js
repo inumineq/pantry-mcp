@@ -193,20 +193,28 @@
     session = null;
   }
 
-  function beep() {
+  // iOS spiller kun lyd fra en AudioContext, der er startet under et tryk, og koden aflæses først
+  // sekunder efter trykket. Konteksten startes derfor ved hvert tryk i appen og genbruges til bippet.
+  let audio = null;
+  function wakeAudio() {
+    if (!dialog()) return;
     try {
-      const Ctx = window.AudioContext || window.webkitAudioContext;
-      const ctx = new Ctx();
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.frequency.value = 1320;
-      gain.gain.setValueAtTime(0.08, ctx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.12);
-      osc.connect(gain).connect(ctx.destination);
-      osc.start();
-      osc.stop(ctx.currentTime + 0.12);
-      osc.onended = () => ctx.close();
+      audio ??= new (window.AudioContext || window.webkitAudioContext)();
+      if (audio.state !== "running") audio.resume().catch(() => {});
     } catch { /* ingen lyd her */ }
+  }
+  document.addEventListener("click", wakeAudio, true);
+
+  function beep() {
+    if (audio?.state !== "running") return;
+    const osc = audio.createOscillator();
+    const gain = audio.createGain();
+    osc.frequency.value = 1320;
+    gain.gain.setValueAtTime(0.08, audio.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.0001, audio.currentTime + 0.12);
+    osc.connect(gain).connect(audio.destination);
+    osc.start();
+    osc.stop(audio.currentTime + 0.12);
   }
 
   // --- Arket ---------------------------------------------------------------------------------------

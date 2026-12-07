@@ -158,8 +158,9 @@ vises den almindelige visning. Med `token` skal enheden være logget ind først.
 
 På siden Tilføj: tryk **Scan stregkode**, og hold stregkoden inden for rammen. I Pak en levering
 ud åbner scanneren af sig selv ved hver vare. Scanneren læser EAN-13, EAN-8, UPC-A og UPC-E, også
-når stregkoden står på højkant. Når koden er læst, bliver rammen grøn, telefonen vibrerer og
-bipper, og scanneren lukker.
+når stregkoden står på højkant. Når koden er læst, bliver rammen grøn, og nummeret står i
+billedet. Telefonen bipper, hvis lyden er slået til, og på Android vibrerer den også. iPhone kan
+ikke vibrere fra en webapp. Derefter lukker scanneren.
 
 Scanneren bruger browserens indbyggede stregkodelæser (`BarcodeDetector`), hvor den findes. Det
 gør den i Chrome på Android. Ellers bruger den et medfølgende bibliotek (ZXing), fx i Safari på
