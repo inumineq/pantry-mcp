@@ -9,7 +9,8 @@ Adgang (`PANTRY_APP_AUTH`):
   til, med OAuth-adgangskoden i formularen på `/app/login` (samme spærring som OAuth-login). Uden
   både token og OAuth gælder samme regel som for API'et: kun localhost.
 - `none`: åbent. Kun tilladt, når serveren lytter på 127.0.0.1 bag en proxy (Tailscale Serve), så
-  adgangen til tailnettet er adgangskontrollen.
+  adgangen til tailnettet er adgangskontrollen. Host skal være localhost eller en vært fra
+  `PANTRY_ALLOWED_HOSTS`, ellers kunne en fremmed side bruge appen via DNS rebinding.
 
 Cookien er en HMAC af `PANTRY_TOKEN` med nøglen fra `auth.app_session_key`, så den hverken indeholder
 tokenet eller adgangskoden. Et nyt token eller `pantry-mcp revoke-all` (ny nøgle) logger alle ud.
@@ -48,6 +49,7 @@ LOOPBACK = "127.0.0.1"
 COOKIE = "pantry_app"
 COOKIE_MAX_AGE = 400 * 24 * 3600  # browsere giver højst 400 dage
 DEFAULT_PORTS = {"http": 80, "https": 443}
+LOCAL_HOSTNAMES = frozenset({"127.0.0.1", "localhost", "::1"})
 SOON_DAYS = 3
 HISTORY_LIMIT = 100
 DISCARD_REASONS = ("Udløbet", "Blev dårlig", "For meget")
@@ -147,9 +149,21 @@ def _login_hint(request: Request) -> str:
     return "Åbn login-linket (/app/login?token=…) på denne enhed én gang. Linket får du af den, der har sat Pantry op."
 
 
+def _known_hosts(settings: Settings) -> set[str | None]:
+    """Værter, appen svarer på i `none`. Uden login er det værnet mod DNS rebinding."""
+    known: set[str | None] = {*LOCAL_HOSTNAMES, *settings.allowed_hosts}
+    if settings.public_url:
+        known.add(urlsplit(settings.public_url).hostname)
+    return known
+
+
 async def require_access(request: Request) -> None:
     settings = _settings(request)
     if settings.app_auth == "none":
+        host = _host_port(request.headers.get("host", ""), 0)[0]
+        if host not in _known_hosts(settings):
+            raise _Denied(403, "Ukendt adresse", f"Pantry svarer ikke på adressen {host}. Er det den rigtige "
+                          f"adresse, så tilføj {host} til PANTRY_ALLOWED_HOSTS, og genstart serveren.")
         return
     if settings.token is None and _oauth(request) is None:
         from pantry_mcp.app import AccessGuard  # app importerer dette modul

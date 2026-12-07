@@ -46,6 +46,8 @@ class Settings:
     # Appens adgang: "token" (samme regler som API'et: bearer eller en login-cookie) eller "none"
     # (åbent; kun tilladt bag en proxy på 127.0.0.1, fx Tailscale Serve).
     app_auth: str = "token"
+    # Værter, appen svarer på med "none" ud over localhost og PANTRY_PUBLIC_URL's vært. Små bogstaver, uden port.
+    allowed_hosts: frozenset[str] = frozenset()
 
     @property
     def oauth_enabled(self) -> bool:
@@ -64,4 +66,5 @@ class Settings:
             oauth_password=PasswordHash.from_plain(password) if password else None,
             public_url=public_url,
             app_auth=os.environ.get("PANTRY_APP_AUTH", "token").strip().lower() or "token",
+            allowed_hosts=frozenset(os.environ.get("PANTRY_ALLOWED_HOSTS", "").replace(",", " ").lower().split()),
         )
