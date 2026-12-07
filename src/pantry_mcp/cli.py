@@ -87,4 +87,8 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> None:
     args = build_parser().parse_args(argv)
-    args.func(Settings.from_env(), args)
+    try:
+        settings = Settings.from_env()
+    except ValueError as e:
+        sys.exit(f"pantry-mcp: {e}")
+    args.func(settings, args)

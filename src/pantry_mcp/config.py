@@ -16,6 +16,13 @@ def _default_db() -> Path:
     return base / "pantry-mcp" / "pantry.db"
 
 
+def _port(raw: str) -> int:
+    port = int(raw) if raw.strip().isdecimal() else 0
+    if not 1 <= port <= 65535:
+        raise ValueError(f"PANTRY_PORT skal være et portnummer mellem 1 og 65535, ikke '{raw}'.")
+    return port
+
+
 @dataclass(frozen=True)
 class PasswordHash:
     """En adgangskode som scrypt-hash. Klarteksten gemmes ingen steder; `verify` sammenligner i konstant tid."""
@@ -63,7 +70,7 @@ class Settings:
             token=os.environ.get("PANTRY_TOKEN") or None,
             off_lookup=os.environ.get("OFF_LOOKUP", "true").lower() not in ("0", "false", "no"),
             host=os.environ.get("PANTRY_HOST", "0.0.0.0"),
-            port=int(os.environ.get("PANTRY_PORT", "8000")),
+            port=_port(os.environ.get("PANTRY_PORT", "8000")),
             oauth_password=PasswordHash.from_plain(password) if password else None,
             public_url=public_url,
             app_auth=os.environ.get("PANTRY_APP_AUTH", "token").strip().lower() or "token",
