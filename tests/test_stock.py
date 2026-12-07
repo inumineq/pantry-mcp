@@ -96,6 +96,17 @@ def test_add_does_not_turn_a_new_name_into_a_longer_known_one(conn):
     assert conn.execute("SELECT COUNT(*) FROM aliases").fetchone()[0] == 0
 
 
+def test_add_with_product_id_uses_that_product_even_when_the_name_is_shared(conn):
+    for brand in ("Mejeri A", "Mejeri B"):
+        conn.execute("INSERT INTO products (name, brand, created_at) VALUES ('Letmælk', ?, 'x')", (brand,))
+    with pytest.raises(Ambiguous):
+        add(conn, "Letmælk", 1, "køl")
+    chosen = conn.execute("SELECT id FROM products WHERE brand = 'Mejeri B'").fetchone()[0]
+    assert add(conn, "Letmælk", 1, "køl", product_id=chosen)["product_id"] == chosen
+    with pytest.raises(PantryError):
+        add(conn, "Letmælk", 1, "køl", product_id=999)
+
+
 def test_add_logs_an_added_event_with_source_ref(conn):
     item = stock.add_stock(conn, [{"name": "Kokosmælk", "quantity": 3, "location": "skab", "source_ref": "linje-1",
                                    "product_ref": "1001"}],
