@@ -278,6 +278,11 @@ def _htmx(request: Request) -> bool:
     return request.headers.get("hx-request") == "true"
 
 
+def message_page(request: Request, status: int, title: str, message: str) -> HTMLResponse:
+    """Appens beskedside for fejl, der fanges uden for appens ruter (fx et for stort tal i adressen)."""
+    return _page(request, "message.html", status=status, title=title, message=message)
+
+
 def _number(text: str | None) -> float | None:
     if text is None or not text.strip():
         return None

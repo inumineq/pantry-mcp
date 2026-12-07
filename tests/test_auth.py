@@ -224,6 +224,7 @@ async def test_wrong_password_gives_no_code_and_login_request_is_single_use(oaut
     assert again.status_code == 400 and "location" not in again.headers
     assert unknown.status_code == 400
     assert right.headers["cache-control"] == "no-store"
+    assert wrong.headers["content-security-policy"].startswith("default-src 'none'")
     assert "frame-ancestors 'none'" in wrong.headers["content-security-policy"]
 
 
