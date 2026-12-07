@@ -8,6 +8,7 @@ noget i en anden enhed, markeres forslaget som usikkert i stedet for at gætte e
 
 import csv
 import io
+import math
 import sqlite3
 from typing import Any
 
@@ -248,15 +249,18 @@ def _update(conn: sqlite3.Connection, baseline_id: int, fields: dict[str, Any], 
 
 
 def _check_quantity(value: Any) -> None:
-    if isinstance(value, bool) or not isinstance(value, int | float) or value < 0:
+    if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(value) or value < 0:
         raise PantryError("min_quantity skal være et tal på 0 eller mere.")
 
 
 def _number(value: str | None, n: int) -> float:
     try:
-        return float((value or "").replace(",", "."))
+        number = float((value or "").replace(",", "."))
+        if math.isfinite(number):
+            return number
     except ValueError:
-        raise PantryError(f"Række {n}: min_quantity '{value}' er ikke et tal.") from None
+        pass
+    raise PantryError(f"Række {n}: min_quantity '{value}' er ikke et tal.")
 
 
 def _dialect(text: str) -> type[csv.Dialect] | csv.Dialect:

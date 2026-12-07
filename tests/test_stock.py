@@ -1,8 +1,10 @@
 import json
+import math
 import random
 from datetime import datetime, timedelta
 
 import pytest
+from mcp.server.mcpserver.exceptions import ToolError
 
 from pantry_mcp import clock
 from pantry_mcp.domain import Ambiguous, PantryError
@@ -81,10 +83,18 @@ def test_add_rejects_bad_input_and_writes_nothing(conn):
     before = snapshot(conn)
     for bad in [{"name": "Smør", "quantity": 0, "location": "køl"},
                 {"name": "Smør", "quantity": 1, "location": "garage"},
-                {"name": "Smør", "quantity": 1, "location": "køl", "best_before": "i morgen"}]:
+                {"name": "Smør", "quantity": 1, "location": "køl", "best_before": "i morgen"},
+                {"name": "Smør", "quantity": math.inf, "location": "køl"},
+                {"name": "Smør", "quantity": math.nan, "location": "køl"}]:
         with pytest.raises(PantryError):
             stock.add_stock(conn, [{"name": "Ost", "quantity": 1, "location": "køl"}, bad], source="mcp")
     assert snapshot(conn) == before
+
+
+def test_add_does_not_turn_a_new_name_into_a_longer_known_one(conn):
+    add(conn, "Æggenudler", 1, "skab", unit="pakke")
+    assert add(conn, "Æg", 10, "køl")["product"] == "Æg"
+    assert conn.execute("SELECT COUNT(*) FROM aliases").fetchone()[0] == 0
 
 
 def test_add_logs_an_added_event_with_source_ref(conn):
@@ -156,19 +166,43 @@ def test_consume_same_product_in_two_zones_is_ambiguous_without_location(conn):
 
 def test_consume_ambiguous_name_lists_products(conn):
     add(conn, "Letmælk 1,5% øko.", 1, "køl")
-    add(conn, "Kokosmælk 17-19% øko.", 1, "skab")
+    add(conn, "Letmælk 0,5%", 1, "køl")
     with pytest.raises(Ambiguous) as e:
-        stock.consume_stock(conn, "mælk", 1)
-    assert {c["name"] for c in e.value.candidates} == {"Letmælk 1,5% øko.", "Kokosmælk 17-19% øko."}
+        stock.consume_stock(conn, "letmælk", 1)
+    assert {c["name"] for c in e.value.candidates} == {"Letmælk 1,5% øko.", "Letmælk 0,5%"}
 
 
 def test_consume_ignores_products_that_are_not_in_stock(conn):
     add(conn, "Letmælk 1,5% øko.", 1, "køl")
-    conn.execute("INSERT INTO products (name, created_at) VALUES ('Kokosmælk', 'x')")
-    assert stock.consume_stock(conn, "mælk", 1)["items"][0]["product"] == "Letmælk 1,5% øko."
+    conn.execute("INSERT INTO products (name, created_at) VALUES ('Letmælk 0,5%', 'x')")
+    assert stock.consume_stock(conn, "letmælk", 1)["items"][0]["product"] == "Letmælk 1,5% øko."
 
 
-@pytest.mark.parametrize("amount", [0, -1, "lidt"])
+def test_consume_of_a_used_up_product_does_not_fall_through_to_a_longer_name(conn):
+    eggs = add(conn, "Æg", 2, "køl")
+    noodles = add(conn, "Æggenudler", 1, "skab", unit="pakke")
+    stock.consume_stock(conn, eggs["id"], "all")
+    with pytest.raises(PantryError, match="Fandt ingen 'æg' på lager"):
+        stock.consume_stock(conn, "æg", 2)
+    assert stock.stock_view(conn, noodles["id"])["quantity"] == 1.0
+
+
+@pytest.mark.parametrize("write", [
+    lambda conn: stock.consume_stock(conn, "ost", 1),
+    lambda conn: stock.adjust_stock(conn, "ost", 0),
+    lambda conn: stock.move_stock(conn, "ost", "fryser"),
+    lambda conn: stock.discard_stock(conn, "is", reason="for gammel"),
+], ids=["consume", "adjust", "move", "discard"])
+def test_writes_by_name_do_not_match_inside_other_words(conn, write):
+    add(conn, "Leverpostej", 1, "køl")
+    add(conn, "Basmatiris", 1, "skab", unit="kg")
+    before = snapshot(conn)
+    with pytest.raises(PantryError, match="Fandt ingen"):
+        write(conn)
+    assert snapshot(conn) == before
+
+
+@pytest.mark.parametrize("amount", [0, -1, "lidt", "nan", "inf", "1e999", math.nan, math.inf])
 def test_consume_rejects_bad_amounts(conn, amount):
     add(conn, "Smør", 1, "køl")
     with pytest.raises(PantryError):
@@ -246,6 +280,18 @@ def test_move_rejects_same_zone_and_too_much(conn):
         stock.move_stock(conn, item["id"], "fryser")
     with pytest.raises(PantryError):
         stock.move_stock(conn, item["id"], "køl", quantity=7)
+
+
+@pytest.mark.parametrize("bad", [math.nan, math.inf])
+def test_adjust_move_and_discard_reject_non_finite_numbers(conn, bad):
+    item = add(conn, "Smør", 2, "køl")
+    before = snapshot(conn)
+    for write in (lambda: stock.adjust_stock(conn, item["id"], bad),
+                  lambda: stock.move_stock(conn, item["id"], "fryser", quantity=bad),
+                  lambda: stock.discard_stock(conn, item["id"], reason="mugnet", amount=bad)):
+        with pytest.raises(PantryError):
+            write()
+    assert snapshot(conn) == before
 
 
 def test_discard_logs_reason_and_marks_discarded(conn):
@@ -435,10 +481,10 @@ async def test_tool_search_and_expiring(server, conn):
 
 async def test_tool_consume_ambiguous_name_returns_candidates(server, conn):
     add(conn, "Letmælk 1,5% øko.", 1, "køl")
-    add(conn, "Kokosmælk 17-19% øko.", 1, "skab")
-    res = await call(server, "consume_stock", ref="mælk", amount=1)
+    add(conn, "Letmælk 0,5%", 1, "køl")
+    res = await call(server, "consume_stock", ref="letmælk", amount=1)
     assert res["status"] == "ambiguous"
-    assert res["query"] == "mælk"
+    assert res["query"] == "letmælk"
     assert len(res["candidates"]) == 2
 
 
@@ -456,6 +502,17 @@ async def test_tool_adjust_move_discard(server, conn):
     assert [i["location"] for i in moved["items"]] == ["Fryser", "Køleskab"]
     gone = await call(server, "discard_stock", ref="bolognese", reason="for gammel", location="køl")
     assert gone["items"][0]["status"] == "discarded"
+
+
+async def test_tools_reject_non_finite_numbers(server, conn):
+    add(conn, "Smør", 2, "køl")
+    for name, args in [("add_stock", {"items": [{"name": "Mel", "quantity": math.inf, "location": "skab"}]}),
+                       ("consume_stock", {"ref": "smør", "amount": math.nan}),
+                       ("adjust_stock", {"ref": "smør", "quantity": math.nan}),
+                       ("move_stock", {"ref": "smør", "to_location": "fryser", "quantity": math.nan}),
+                       ("discard_stock", {"ref": "smør", "reason": "mugnet", "amount": math.inf})]:
+        with pytest.raises(ToolError, match="finite number"):
+            await server.call_tool(name, args)
 
 
 async def test_tool_errors_are_structured(server):

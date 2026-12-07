@@ -77,6 +77,25 @@ def test_resolve_does_not_use_substrings_so_a_new_product_is_created(conn):
     assert conn.execute("SELECT name FROM products WHERE id = ?", (new,)).fetchone()[0] == "Mælk"
 
 
+def test_a_new_name_that_only_prefixes_a_known_product_creates_its_own(conn):
+    noodles = _product(conn, "Æggenudler")
+    eggs = resolve_product(conn, name="Æg", create=True)
+    assert eggs != noodles
+    assert conn.execute("SELECT name FROM products WHERE id = ?", (eggs,)).fetchone()[0] == "Æg"
+    assert _aliases(conn, noodles) == set()
+
+
+def test_a_new_name_made_of_whole_words_of_one_product_matches_it(conn):
+    coco = _product(conn, "Kokosmælk 17-19% øko.")
+    assert resolve_product(conn, name="Kokosmælk øko", create=True) == coco
+
+
+def test_a_prefix_hit_still_reads_but_is_not_saved_as_alias(conn):
+    coco = _product(conn, "Kokosmælk 17-19% øko.")
+    assert resolve_product(conn, name="kokos") == coco
+    assert _aliases(conn, coco) == set()
+
+
 def test_unknown_without_create_is_an_error(conn):
     with pytest.raises(PantryError):
         resolve_product(conn, name="Kokosmælk")

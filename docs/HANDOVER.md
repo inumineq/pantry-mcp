@@ -60,12 +60,16 @@ create=False, defaults=None) -> int` (WP1). Rækkefølge:
 1. `store_ref`-alias `f"{source}:{product_ref}"`, hvis begge er givet.
 2. EAN (`products.ean` eller alias `kind='ean'`).
 3. Eksakt navn (case-insensitivt) på `products.name` eller alias `kind='name'`.
-4. FTS5 i `product_search` med præfikssøgning på hvert ord. Ét klart hit vinder. Flere hit:
-   `raise Ambiguous` med op til 5 kandidater `{product_id, name, brand, in_stock}`.
+4. FTS5 i `product_search` med præfikssøgning på hvert ord. Flere hit: `raise Ambiguous` med op
+   til 5 kandidater `{product_id, name, brand, in_stock}`. Ét hit vinder, når hvert ord i navnet
+   er et helt ord i hittets navn ("kokosmælk" → "Kokosmælk 17-19% øko."). Er ordet kun et præfiks
+   ("æg" → "Æggenudler"), vinder hittet kun uden `create`. Med `create=True` går opslaget videre
+   til trin 5.
 5. Intet hit: opret produktet, hvis `create=True`, ellers `PantryError`.
 
 Når et produkt matches eller oprettes med `product_ref`/`ean`, gemmes aliaset, så næste match er
-direkte. Det samme gælder et nyt navn, der blev matchet via FTS.
+direkte. Det samme gælder et nyt navn, der blev matchet via FTS med hele ord. Et præfikshit gemmes
+aldrig som alias.
 
 ---
 
@@ -92,7 +96,10 @@ Services:
   en label_code eller et navn. `amount` er et tal eller en grov værdi fra `COARSE_AMOUNTS`
   (brøkdel af den nuværende mængde). Ved 0 tilbage bliver status `consumed`. Matcher et navn
   flere aktive varer, bruges den med tidligst `best_before` (FIFO), medmindre de ligger i
-  forskellige zoner, og `location` ikke er givet: så `Ambiguous`.
+  forskellige zoner, og `location` ikke er givet: så `Ambiguous`. Et navn slås op med eksakt navn
+  og derefter FTS, aldrig delstreng (kun `search_stock` bruger delstreng). Det første lag med
+  produkthit afgør: er produktet udsolgt, er svaret en fejl, ikke en anden vare. Det samme gælder
+  `adjust_stock`, `move_stock`, `discard_stock` og opskrifternes opslag.
 - `adjust_stock(conn, ref, quantity, *, dry_run=False)`: sætter mængden og `last_confirmed_at`.
   Kaldes også med uændret mængde for at bekræfte.
 - `move_stock(conn, ref, to_location, *, quantity=None, dry_run=False)`: delvis flytning
@@ -180,7 +187,10 @@ Ejer: `services/recipes.py`, `services/meals.py`, `tools/meals.py`, `tests/test_
 - `consume_recipe(ingredients, dry_run=True)`: trækker fra via `consume_stock`. Basisvarer
   (salt, peber, olie, vand) springes over.
 - `register_meal_plan(title, meals[{date, name, recipe_ref?, ingredients[]}])`: gemmer og
-  reserverer (`meal_ingredients.stock_item_id`).
+  reserverer (`meal_ingredients.stock_item_id`). Idempotent: findes en plan med samme titel og
+  datoer, som har en ret, der ikke er sprunget over, gemmes intet, og svaret er den gemte plan med
+  `already_registered=true` og en `message`. Skal planen erstattes, sættes dens retter først til
+  `skipped`.
 - `materialize_assumptions(conn)`: for retter med `date < today` og status `planned` oprettes
   `consumption_assumptions` (`pending`), og lageret trækkes fra med `source='assumption'`. Ubesvarede antagelser
   ældre end `AUTO_CONFIRM_DAYS` bliver `confirmed`. Den er idempotent og kaldes i starten af alle

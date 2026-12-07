@@ -278,12 +278,17 @@ def _htmx(request: Request) -> bool:
 
 
 def _number(text: str | None) -> float | None:
+    import math
+
     if text is None or not text.strip():
         return None
     try:
-        return float(text.strip().replace(",", "."))
+        number = float(text.strip().replace(",", "."))
+        if math.isfinite(number):
+            return number
     except ValueError:
-        raise PantryError(f"'{text}' er ikke et tal.") from None
+        pass
+    raise PantryError(f"'{text}' er ikke et tal.")
 
 
 def _group_by_category(items: list[dict[str, Any]]) -> list[tuple[str, list[dict[str, Any]]]]:
