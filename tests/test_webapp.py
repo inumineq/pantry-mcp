@@ -394,6 +394,14 @@ def test_unsafe_app_settings_are_refused(settings, overrides):
         check_settings(dataclasses.replace(settings, **overrides))
 
 
+def test_none_mode_is_refused_when_the_server_is_public(settings):
+    """Funnel-opsætningen fra claude-ai.md på 127.0.0.1 ville ellers åbne appen for hele internettet."""
+    public = dataclasses.replace(settings, app_auth="none", oauth_password=PasswordHash.from_plain(PASSWORD),
+                                 public_url="https://pantry.example.ts.net")
+    with pytest.raises(UnsafeConfig, match="PANTRY_APP_AUTH=token"):
+        check_settings(public)
+
+
 def test_default_is_token(monkeypatch):
     from pantry_mcp.config import Settings
 
