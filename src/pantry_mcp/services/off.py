@@ -2,7 +2,8 @@
 
 Til Open Food Facts sendes kun EAN-nummeret: ingen cookies, ingen brugerdata og en User-Agent
 uden personlige oplysninger (`pantry-mcp/<version>`). Med `OFF_LOOKUP=false` laves der intet kald.
-Netværksfejl, timeout og ukendte varer giver `None`, så appen blot lader brugeren skrive navnet.
+En vare, Open Food Facts ikke kender, giver `None`. Netværksfejl, timeout og fejlsvar rejser
+`Unavailable`, så appen kan sige, at den ikke kunne spørge, i stedet for at kalde varen ukendt.
 """
 
 import logging
@@ -40,6 +41,10 @@ CATEGORY_MAP: list[tuple[str, str]] = [
 ]
 
 
+class Unavailable(Exception):
+    """Open Food Facts kunne ikke spørges: netværksfejl, timeout eller et fejlsvar."""
+
+
 class HttpClient(Protocol):
     def get(self, url: str, *, params: dict[str, str], headers: dict[str, str], timeout: float) -> Any: ...
 
@@ -65,7 +70,8 @@ def find_local(conn: sqlite3.Connection, ean: str) -> dict[str, Any] | None:
 
 
 def lookup_ean(ean: str, *, enabled: bool, client: HttpClient | None = None) -> dict[str, Any] | None:
-    """Slå en EAN op i Open Food Facts. Svar: `{name, brand, category, quantity, source}` eller None.
+    """Slå en EAN op i Open Food Facts. Svar: `{name, brand, category, quantity, source}`, eller None,
+    når Open Food Facts ikke kender varen. Rejser `Unavailable`, når Open Food Facts ikke kunne spørges.
 
     `enabled=False` (OFF_LOOKUP=false) eller en ugyldig EAN giver None uden noget kald. `client` er
     en httpx-agtig klient (til tests); uden den bruges en kortlivet `httpx2.Client`.
@@ -81,13 +87,15 @@ def lookup_ean(ean: str, *, enabled: bool, client: HttpClient | None = None) -> 
         else:
             with httpx2.Client(follow_redirects=True) as own:
                 resp = own.get(API_URL.format(ean=ean), params=params, headers=headers, timeout=TIMEOUT_SECONDS)
-        if resp.status_code != 200:
+        if resp.status_code == 404:  # Open Food Facts' svar på en vare, den ikke kender
             return None
-        data = resp.json()
+        if resp.status_code == 200:
+            return parse_product(resp.json())
+        error = f"HTTP {resp.status_code}"
     except (httpx2.HTTPError, ValueError) as e:
-        log.warning("off_lookup_failed", extra={"fields": {"error": type(e).__name__}})
-        return None
-    return parse_product(data)
+        error = type(e).__name__
+    log.warning("off_lookup_failed", extra={"fields": {"error": error}})
+    raise Unavailable(error)
 
 
 def parse_product(data: Any) -> dict[str, Any] | None:

@@ -180,7 +180,8 @@ En fundet stregkode slås op:
 2. derefter i [Open Food Facts](https://world.openfoodfacts.org), medmindre `OFF_LOOKUP=false`.
 
 Navn, kategori og en foreslået zone udfyldes. Er stregkoden ukendt, skriver du navnet selv. Næste
-gang genkendes den.
+gang genkendes den. Kan serveren ikke nå Open Food Facts inden for 4 sekunder, skriver appen det i
+stedet for at kalde stregkoden ukendt. Så skriver du også navnet selv.
 
 Kameraet kræver HTTPS (eller `localhost`) og din tilladelse i browseren. Går det galt, skriver
 scanneren hvorfor:

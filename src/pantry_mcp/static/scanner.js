@@ -336,7 +336,8 @@
       document.dispatchEvent(new CustomEvent("pantry:scan", { detail: { ean } }));
     }
     if (!data.found) {
-      say("Ukendt stregkode. Skriv navnet, så genkendes den næste gang.", false);
+      say(data.unavailable ? "Kunne ikke nå Open Food Facts. Skriv navnet, så genkendes stregkoden næste gang."
+        : "Ukendt stregkode. Skriv navnet, så genkendes den næste gang.", false);
       form.elements.name.value = "";
       return form.elements.name;
     }
