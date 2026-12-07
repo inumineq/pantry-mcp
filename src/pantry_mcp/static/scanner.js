@@ -379,6 +379,7 @@
     const box = dialog();
     if (!box) return;
     if (!box.open) box.showModal();
+    manualHint(null);
     start();
   }
 
@@ -406,19 +407,48 @@
     }
   });
 
+  // --- Nummeret skrevet i hånden -----------------------------------------------------------------
+  // Kameraets dekodere tjekker selv kontrolcifferet. Et nummer skrevet i hånden tjekkes her, så en
+  // tastefejl ikke slås op som en ukendt vare og gemmes på den vare, brugeren derefter skriver.
+
+  /** GS1's kontrolciffer for EAN-8, UPC-A, EAN-13 og GTIN-14: cifrene vægtes skiftevis 3 og 1 fra højre. */
+  function checkDigitOk(code) {
+    const digits = [...code].map(Number);
+    const check = digits.pop();
+    const sum = digits.reverse().reduce((total, digit, i) => total + digit * (i % 2 ? 1 : 3), 0);
+    return (10 - (sum % 10)) % 10 === check;
+  }
+
+  /** UPC-E udfoldet til UPC-A, som dens kontrolciffer er regnet på. */
+  function upcA(code) {
+    const [p, last] = [code.slice(1, 7), Number(code[6])];
+    const middle = last <= 2 ? p.slice(0, 2) + p[5] + "0000" + p.slice(2, 5)
+      : last === 3 ? p.slice(0, 3) + "00000" + p.slice(3, 5)
+      : last === 4 ? p.slice(0, 4) + "00000" + p[4]
+      : p.slice(0, 5) + "0000" + p[5];
+    return code[0] + middle + code[7];
+  }
+
+  // Otte cifre er EAN-8 eller UPC-E.
+  const validCode = (code) => checkDigitOk(code) || (code.length === 8 && /^[01]/.test(code) && checkDigitOk(upcA(code)));
+
+  /** Hjælpeteksten under feltet viser også fejlen. `null` sætter den oprindelige tekst tilbage. */
+  function manualHint(problem) {
+    const hint = $("[data-scan-manual-hint]", dialog());
+    hint.dataset.text ??= hint.textContent;
+    hint.textContent = problem || hint.dataset.text;
+    hint.classList.toggle("bad", Boolean(problem));
+  }
+
   document.addEventListener("submit", (event) => {
     const form = event.target.closest("[data-scan-manual]");
     if (!form) return;
     event.preventDefault();
-    const hint = $("[data-scan-manual-hint]", dialog());
     const ean = form.elements.ean.value.replace(/\s+/g, "");
-    if (!EAN.test(ean)) {
-      hint.textContent = "Nummeret skal være på 8, 12 eller 13 cifre.";
-      hint.classList.add("bad");
-      form.elements.ean.focus();
-      return;
-    }
-    hint.classList.remove("bad");
+    const problem = !EAN.test(ean) ? "Nummeret skal være på 8, 12, 13 eller 14 cifre."
+      : !validCode(ean) ? "Et af cifrene er forkert. Tjek nummeret." : null;
+    manualHint(problem);
+    if (problem) return form.elements.ean.focus();
     form.reset();
     stop();
     lookup(ean).then(closeAndFocus);

@@ -170,7 +170,9 @@ telefon.
 Kan kameraet det, viser scanneren knapperne **Lys** (lommelygte) og **2×** (zoom). På mange
 telefoner findes de ikke, især på iPhone.
 
-Under kamerabilledet kan du altid skrive nummeret under stregkoden i hånden.
+Under kamerabilledet kan du altid skrive nummeret under stregkoden i hånden (8, 12, 13 eller 14
+cifre). Appen tjekker det sidste ciffer, kontrolcifferet, så en tastefejl bliver fanget, før
+nummeret slås op.
 
 En fundet stregkode slås op:
 
