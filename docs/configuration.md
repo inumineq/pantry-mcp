@@ -11,7 +11,7 @@ varer, baseline) er data i databasen og ændres gennem Claude eller Pantry-appen
 | `PANTRY_TOKEN` | ingen | Bearer-token til `/mcp` og `/api/v1`, og nøglen i Pantry-appens login-link. Klienter sender `Authorization: Bearer <token>`. `/healthz` er altid åben. Bruges ikke over stdio. |
 | `PANTRY_HOST` | `0.0.0.0` | Adressen, `pantry-mcp serve` lytter på. Uden `PANTRY_TOKEN` og uden OAuth nægter serveren at starte, medmindre værdien er `127.0.0.1`. |
 | `PANTRY_PORT` | `8000` | Porten, `pantry-mcp serve` lytter på. |
-| `PANTRY_TZ` | `TZ`, ellers `Europe/Copenhagen` | Tidszonen til datoer, holdbarhed og madplanens "i går". IANA-navn, fx `Europe/Oslo`. |
+| `PANTRY_TZ` | `TZ`, ellers `Europe/Copenhagen` | Tidszonen til datoer, holdbarhed og madplanens "i går". IANA-navn, fx `Europe/Oslo`. Et ukendt navn giver en advarsel i loggen, og Pantry bruger `Europe/Copenhagen`. |
 | `PANTRY_PUBLIC_URL` | ingen | Serverens offentlige adresse, kun scheme og host, fx `https://pantry.example.com`. Skal være `https`. Bruges i OAuth-metadata. |
 | `PANTRY_OAUTH_PASSWORD` | ingen | Adgangskoden på OAuth-login-siden og i Pantry-appens login på `/app/login`. Gemmes kun som hash i hukommelsen. Brug en lang adgangskode. |
 | `PANTRY_APP_AUTH` | `token` | Adgang til Pantry-appen på `/app/`. `token`: samme regler som API'et (bearer med `PANTRY_TOKEN` eller et OAuth-adgangstoken) eller cookien fra `/app/login`, enten via login-linket `/app/login?token=<PANTRY_TOKEN>` eller med OAuth-adgangskoden. `none`: ingen login; serveren starter kun med `none`, når `PANTRY_HOST` er `127.0.0.1`, og `PANTRY_PUBLIC_URL` ikke er sat. Se [app.md](app.md). |
