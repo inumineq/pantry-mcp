@@ -184,6 +184,15 @@ def test_plugin_manifest_and_mcp_config():
     assert mcp["mcpServers"]["pantry"] == {"command": "uvx", "args": ["pantry-mcp"]}
 
 
+def test_marketplace_lists_the_plugin_under_its_manifest_name_and_folder():
+    """Claude Code installerer `<navn>@pantry-mcp` og finder pluginet ud fra `source` i forhold til repoets rod."""
+    marketplace = json.loads((PLUGIN.parent / ".claude-plugin" / "marketplace.json").read_text())
+    manifest = json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text())
+    [entry] = marketplace["plugins"]
+    assert marketplace["name"] == "pantry-mcp"
+    assert entry["name"] == manifest["name"]
+    assert (PLUGIN.parent / entry["source"]).resolve() == PLUGIN.resolve()
+
 
 @pytest.mark.parametrize("skill", SKILLS, ids=lambda p: p.parent.name)
 def test_skill_frontmatter(skill):
