@@ -229,6 +229,35 @@ Appens adgang følger API'et: bearer (statisk eller OAuth), ellers en cookie fra
 `app_secret` (migration 003). `pantry-mcp revoke-all` sletter OAuth-tokens og -koder og skifter
 nøglen.
 
+## 0.2 · Kom i gang (A11, A12, A13)
+
+Ejer: `services/starter.py`, `data/starter_pack.json`, `migrations/006_focus.sql`, templates
+`_focus.html`, `focus.html` og `starter.html`, blokken "Kom i gang" i `webapp.py`,
+`tests/test_starter.py`, `plugin/skills/pantry-from-orders/` og `.claude-plugin/marketplace.json`.
+
+- **Fokus (A11).** Tabellen `household_focus` (én række) gemmer, hvad husstanden holder styr på:
+  `freezer`, `staples` eller `everything`. Uden række er intet valgt, og appen viser alle zoner som
+  før. `starter.FOCUS_ZONES` er den eneste tabel, der afgør både startpakkens sektioner og de
+  zoner, oversigten viser først. Introduktionens sidste trin stiller spørgsmålet, og knappen sender
+  valget til `POST /app/fokus`. Valget kan ændres på `/app/fokus`.
+- **Startpakke (A12).** Varerne ligger i `data/starter_pack.json`: en grundliste for fryser,
+  køleskab og skab, husholdningsvarer til `everything` og små tillæg (`variant`) for børnefamilie
+  og vegetar. Mængden tæller pakker som HandleMCP-importen. Intet navn må have alle sine ord som
+  hele ord i et andet navn, ellers slår matchingen dem sammen. `tests/test_starter.py` tjekker det.
+  API: `get_focus`, `set_focus`, `focus_zones(None)` giver alle zonetyper, `offer(conn)` giver
+  sektioner og tilvalg med `on_stock` pr. vare, og `apply(conn, names, *, source, actor=None,
+  dry_run=False)` giver status pr. vare og `counts` (`added`, `on_stock`, `ambiguous`,
+  `baseline_added`). `apply` er idempotent: hvert navn går gennem `resolve_product(create=True)`,
+  et eksisterende produkt beholder sin `default_unit`, og en aktiv lagervare eller en baseline
+  røres ikke. Ruter: `GET/POST /app/startpakke`. Oversigten har en række under Gøremål, og et tomt
+  lager viser et kort med vej dertil. De nye links er relative (`href="startpakke"`), så de virker
+  under et stipræfiks.
+- **Plugin (A13, L11).** Repoets rod er marketplacen `pantry-mcp` (`.claude-plugin/marketplace.json`)
+  med pluginet `pantry` fra `./plugin`. Skillen `pantry-from-orders` fylder lageret fra de seneste
+  HandleMCP-ordrer med `import_items` og `dry_run` og importerer kun det, brugeren bekræfter.
+  `tests/test_resources.py` tjekker alle skills' backtick-navne mod Pantrys tools og
+  marketplace-postens navn og sti.
+
 ## (Historisk overskrift) Planlægges, når fase 2 er merget.
 
 ## Til sidst: projektsite på pantrymcp.dk

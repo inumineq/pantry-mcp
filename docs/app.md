@@ -14,13 +14,14 @@ Menuen nederst har fem punkter: Lager, Indkøb, Tilføj, Bekræft og Optæl.
 
 | Side | Indhold |
 | --- | --- |
-| Lager | Varer, der snart skal bruges, antal varer pr. zone og genveje til resten: Pak en levering ud, historikken og introduktionen. |
+| Lager | Varer, der snart skal bruges, antal varer pr. zone og genveje til resten: Pak en levering ud, startpakken, historikken og introduktionen. De zoner, I holder styr på, står først. |
 | Zone | Varerne i en zone, grupperet efter kategori, med farve for holdbarhed. Hver vare har knapperne Brugt og Halvt. Knappen med de tre prikker åbner et ark, hvor du også kan flytte varen til en anden zone eller kassere den med årsag. |
 | Tilføj | Ny vare med mængde, enhed, zone, holdbarhed og kategori. Navnefeltet foreslår kendte varer. Scanner stregkoder. |
 | Pak en levering ud | Flere varer i træk. Scan eller skriv en vare, tjek mængde og zone, og tryk Næste vare. Til sidst viser appen, hvad der blev lagt i hver zone. |
 | Indkøb | Varer under baseline med manglende mængde. Kryds af, mens du handler. Krydserne huskes på telefonen. Listen kan kopieres. |
 | Bekræft | Madplanens åbne spørgsmål: blev retten lavet, og hvor meget blev der brugt? |
 | Optæl | Gå en zone igennem vare for vare: stadig der, væk eller ny mængde. |
+| Startpakke | Almindelige basisvarer til de zoner, I holder styr på, med tillæg for børnefamilie og vegetar. Sæt flueben ved det, I har, og tryk Læg på lager. Varerne kommer på lager og på baselinen. Det, der allerede er på lager, er krydset af og lægges ikke på igen. |
 | Historik | De seneste 100 hændelser med kilde (assistenten, appen, import, madplan) og kasserede varer pr. måned. |
 
 Alt, du gør i appen, står i historikken med appen som kilde.
@@ -38,10 +39,15 @@ Uden JavaScript virker knapperne stadig, men uden fortrydelse.
 
 ### Introduktion
 
-Første gang appen åbnes på en enhed, viser den fire korte sider: hvad Pantry er, hvordan zonerne
-virker, hvordan appen lægges på hjemmeskærmen, og at scanneren bruger kameraet. **Spring over**
-står øverst på alle fire. Appen husker på enheden, at introduktionen er set. Du finder den igen
-under **Sådan bruger du appen** på siden Lager eller på `/app/velkommen`.
+Første gang appen åbnes på en enhed, viser den fem korte sider: hvad Pantry er, hvordan zonerne
+virker, hvordan appen lægges på hjemmeskærmen, at scanneren bruger kameraet, og hvad I vil holde
+styr på. **Spring over** står øverst på alle fem. Appen husker på enheden, at introduktionen er set.
+Du finder den igen under **Sådan bruger du appen** på siden Lager eller på `/app/velkommen`.
+
+Den sidste side har tre valg: kun fryseren, fryser og faste varer eller det hele. **Kom i gang**
+gemmer valget for hele husstanden og åbner startpakken. Valget afgør, hvilke varer startpakken
+viser, og hvilke zoner der står først på Lager. I kan skifte på `/app/fokus` eller via **Skift** i
+startpakken.
 
 ## Adgang
 
