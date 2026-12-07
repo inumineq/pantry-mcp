@@ -84,6 +84,18 @@ def test_register_splits_over_items_and_reports_missing(conn):
     assert [(m["name"], m["missing"]) for m in res["meals"][0]["missing"]] == [("æg", 1.0)]
 
 
+def test_packs_against_grams_reserve_and_assume_one_pack(conn, frozen_now):
+    beef = add(conn, "Hakket oksekød", 3, "køl", unit="pakke")
+    res = plan(conn, {"date": TUESDAY, "name": "Lasagne",
+                      "ingredients": [{"name": "hakket oksekød", "quantity": 400, "unit": "g"}]})
+    assert res["meals"][0]["missing"] == []
+    assert view(conn, beef)["reserved"] == 1.0
+    at(frozen_now, 2)
+    meals.materialize_assumptions(conn)
+    assert view(conn, beef)["quantity"] == 2.0
+    assert_replay(conn)
+
+
 def test_register_does_not_double_book(conn):
     eggs = add(conn, "Æg", 6, "køl")
     plan(conn, {"date": TUESDAY, "name": "Shakshuka", "ingredients": [{"name": "æg", "quantity": 4}]})
