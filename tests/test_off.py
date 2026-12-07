@@ -70,20 +70,33 @@ def test_lookup_passes_a_timeout():
     httpx2.Response(404, json={"status": 0}),
     httpx2.Response(200, json={"status": 0, "status_verbose": "product not found"}),
     httpx2.Response(200, json={"status": 1, "product": {"product_name": ""}}),
-    httpx2.Response(200, text="ikke json"),
-    httpx2.Response(500),
 ])
-def test_unknown_or_broken_answers_give_none(response):
+def test_unknown_products_give_none(response):
     client, _ = mock_client(lambda r: response)
     assert off.lookup_ean(EAN, enabled=True, client=client) is None
 
 
-def test_network_errors_and_timeouts_give_none():
+@pytest.mark.parametrize("response", [
+    httpx2.Response(500),
+    httpx2.Response(503),
+    httpx2.Response(429),
+    httpx2.Response(200, text="ikke json"),
+])
+def test_broken_answers_raise_unavailable(response):
+    """Et svar, der ikke siger noget om varen, må ikke ligne en ukendt stregkode."""
+    client, _ = mock_client(lambda r: response)
+    with pytest.raises(off.Unavailable):
+        off.lookup_ean(EAN, enabled=True, client=client)
+
+
+@pytest.mark.parametrize("error", [httpx2.ConnectError, httpx2.ConnectTimeout, httpx2.ReadTimeout])
+def test_network_errors_and_timeouts_raise_unavailable(error):
     def boom(request):
-        raise httpx2.ConnectTimeout("timeout", request=request)
+        raise error("fejl", request=request)
 
     client, _ = mock_client(boom)
-    assert off.lookup_ean(EAN, enabled=True, client=client) is None
+    with pytest.raises(off.Unavailable):
+        off.lookup_ean(EAN, enabled=True, client=client)
 
 
 def test_parse_falls_back_to_english_name_and_unknown_category():

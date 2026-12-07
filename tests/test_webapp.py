@@ -2,6 +2,7 @@ import dataclasses
 import re
 from datetime import timedelta
 
+import httpx2
 import pytest
 from fastapi.testclient import TestClient
 
@@ -654,6 +655,26 @@ def test_ean_lookup_falls_back_to_open_food_facts_when_enabled(make_client, monk
     hit = client.get("/app/ean/4000000000001", headers=AUTH).json()
     assert calls == [("4000000000001", True)]
     assert (hit["name"], hit["location_id"]) == ("Frosne ærter", 2)  # Frost → fryseren
+
+
+@pytest.mark.parametrize(("off_answer", "expected"), [
+    ("404", {"found": False, "ean": "4006381333931"}),
+    ("refused", {"found": False, "ean": "4006381333931", "unavailable": True}),
+])
+def test_ean_lookup_tells_an_unknown_code_from_open_food_facts_being_unreachable(make_client, monkeypatch,
+                                                                                 off_answer, expected):
+    """Appen skal kunne sige "ukendt stregkode" og "kunne ikke nå Open Food Facts" hver for sig."""
+    client = make_client(off_lookup=True)
+
+    def answer(request):
+        if off_answer == "refused":
+            raise httpx2.ConnectError("forbindelsen blev afvist", request=request)
+        return httpx2.Response(404, json={"status": 0, "status_verbose": "product not found"})
+
+    real_client = httpx2.Client
+    monkeypatch.setattr("httpx2.Client", lambda **kwargs: real_client(transport=httpx2.MockTransport(answer), **kwargs))
+    resp = client.get("/app/ean/4006381333931", headers=AUTH)
+    assert (resp.status_code, resp.json()) == (200, expected)
 
 
 # --- indkøb, bekræft, optælling og historik ------------------------------------------------------
