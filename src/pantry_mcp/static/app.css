@@ -319,6 +319,7 @@ html:has(dialog.sheet[open]) { overflow: hidden; }
 .choice-group h3 { font-size: 14px; font-weight: 600; margin-bottom: 8px; }
 .choice-group .choices button { flex: 1 1 auto; padding: 0 12px; font-weight: 500; white-space: nowrap; }
 main .item-sheet { padding-top: 4px; }
+main .sheet-close { display: none; }
 
 /* scanner */
 /* WebKit (alle browsere på iPhone) tegner ikke kameraets <video> inde i et ark med transform:
