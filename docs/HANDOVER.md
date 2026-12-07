@@ -96,7 +96,10 @@ Services:
   en label_code eller et navn. `amount` er et tal eller en grov værdi fra `COARSE_AMOUNTS`
   (brøkdel af den nuværende mængde). Ved 0 tilbage bliver status `consumed`. Matcher et navn
   flere aktive varer, bruges den med tidligst `best_before` (FIFO), medmindre de ligger i
-  forskellige zoner, og `location` ikke er givet: så `Ambiguous`.
+  forskellige zoner, og `location` ikke er givet: så `Ambiguous`. Et navn slås op med eksakt navn
+  og derefter FTS, aldrig delstreng (kun `search_stock` bruger delstreng). Det første lag med
+  produkthit afgør: er produktet udsolgt, er svaret en fejl, ikke en anden vare. Det samme gælder
+  `adjust_stock`, `move_stock`, `discard_stock` og opskrifternes opslag.
 - `adjust_stock(conn, ref, quantity, *, dry_run=False)`: sætter mængden og `last_confirmed_at`.
   Kaldes også med uændret mængde for at bekræfte.
 - `move_stock(conn, ref, to_location, *, quantity=None, dry_run=False)`: delvis flytning

@@ -61,8 +61,8 @@ def find_stock(conn: sqlite3.Connection, name: str) -> tuple[int | None, list[di
     """Bedste produkt for `name` og dets aktive varer i trækkerækkefølge, plus andre produkter med
     samme navn på lager (`alternatives`).
 
-    Det første matchlag med hit afgør (eksakt navn slår FTS, som slår delstreng). Inden for laget
-    vinder det første produkt, der er på lager.
+    Det første matchlag med hit afgør (eksakt navn slår FTS). Delstrenge bruges ikke, så "ost" ikke
+    rammer "Leverpostej". Inden for laget vinder det første produkt, der er på lager.
     """
     for ids in match_tiers(conn, name):
         if not ids:

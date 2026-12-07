@@ -149,7 +149,7 @@ def list_stock(
 def search_stock(conn: sqlite3.Connection, query: str, *, location: str | int | None = None) -> list[dict[str, Any]]:
     """Aktive varer, hvis produktnavn eller alias matcher `query`. Tvetydighed er fin her: alle hit vises."""
     location_id = resolve_location(conn, location)["id"] if location is not None else None
-    for ids in match_tiers(conn, query):
+    for ids in match_tiers(conn, query, substrings=True):
         rows = _active_rows(conn, ids, location_id)
         if rows:
             return [_view(r) for r in rows]
@@ -449,7 +449,8 @@ def _resolve_items(
     """Varerne, `ref` peger på, i FIFO-rækkefølge. Mindst én, ellers fejl.
 
     id og label_code giver præcis én vare. Et navn skal pege på ét produkt (ellers `Ambiguous` med
-    produkter) og dets aktive varer i én zone (ellers `Ambiguous` med varer).
+    produkter) og dets aktive varer i én zone (ellers `Ambiguous` med varer). Det første matchlag med
+    produkthit afgør, så et udsolgt "Æg" ikke bliver til "Æggenudler".
     """
     location_id = resolve_location(conn, location)["id"] if location is not None else None
     text = str(ref).strip()
@@ -465,9 +466,11 @@ def _resolve_items(
         return [row]
 
     for ids in match_tiers(conn, text):
+        if not ids:
+            continue
         rows = _active_rows(conn, ids, location_id)
         if not rows:
-            continue
+            break
         products = list(dict.fromkeys(r["product_id"] for r in rows))
         if len(products) > 1:
             raise Ambiguous(text, candidates(conn, products)[:5])
