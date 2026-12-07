@@ -15,8 +15,11 @@ from mcp.shared.exceptions import MCPError
 from pantry_mcp import app as app_module
 from pantry_mcp.app import JsonFormatter, UnsafeConfig, check_settings, create_app
 from pantry_mcp.cli import build_parser
+from pantry_mcp.config import PasswordHash
 
 BASE = "http://127.0.0.1:8000"
+PUBLIC = "https://pantry.example.ts.net"
+STRONG = "et-langt-og-tilfaeldigt-token"
 
 
 @asynccontextmanager
@@ -139,7 +142,45 @@ def test_refuses_to_start_without_token_unless_bound_to_loopback(settings, host)
 
 def test_token_or_loopback_is_accepted(settings):
     check_settings(dataclasses.replace(settings, token=None, host="127.0.0.1"))
-    check_settings(dataclasses.replace(settings, token="x", host="0.0.0.0"))
+    check_settings(dataclasses.replace(settings, token=STRONG, host="0.0.0.0"))
+
+
+@pytest.mark.parametrize("overrides", [
+    {"token": "change-me", "host": "0.0.0.0"},
+    {"token": "a", "host": "0.0.0.0"},
+    {"token": "a" * 15, "host": "192.168.1.10"},
+    {"token": "change-me", "oauth_password": PasswordHash.from_plain(STRONG), "public_url": PUBLIC},
+])
+def test_a_weak_token_is_refused_when_others_can_reach_the_server(settings, overrides):
+    with pytest.raises(UnsafeConfig, match="PANTRY_TOKEN"):
+        check_settings(dataclasses.replace(settings, **overrides))
+
+
+@pytest.mark.parametrize("password", ["change-me", "x", "a" * 15])
+def test_a_weak_password_is_refused_when_the_server_is_public(settings, password):
+    public = dataclasses.replace(settings, token=STRONG, oauth_password=PasswordHash.from_plain(password),
+                                 public_url=PUBLIC)
+    with pytest.raises(UnsafeConfig, match="PANTRY_OAUTH_PASSWORD"):
+        check_settings(public)
+
+
+@pytest.mark.parametrize("overrides", [
+    {"token": "a", "host": "127.0.0.1"},
+    {"token": "a" * 16, "host": "0.0.0.0"},
+    {"token": "change-me", "oauth_password": PasswordHash.from_plain("change-me"), "public_url": BASE},
+])
+def test_short_secrets_are_fine_when_only_this_machine_can_reach_the_server(settings, overrides):
+    check_settings(dataclasses.replace(settings, **overrides))
+
+
+def test_serve_refuses_the_placeholder_from_the_old_env_example(monkeypatch):
+    from pantry_mcp.config import Settings
+
+    monkeypatch.setenv("PANTRY_TOKEN", "change-me")
+    monkeypatch.setenv("PANTRY_HOST", "0.0.0.0")
+    monkeypatch.setattr(app_module.uvicorn, "run", lambda *a, **k: pytest.fail("serveren startede"))
+    with pytest.raises(SystemExit, match="PANTRY_TOKEN"):
+        app_module.run(Settings.from_env())
 
 
 async def test_request_log_is_json_without_query_or_secrets(settings, caplog):

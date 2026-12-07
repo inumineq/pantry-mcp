@@ -449,7 +449,8 @@ def test_oauth_settings_are_validated(settings):
     with pytest.raises(UnsafeConfig, match="scheme og host"):
         check_settings(dataclasses.replace(settings, oauth_password=hashed, public_url="https://pantry.example/x"))
     # OAuth alene er nok til at lytte på alle interfaces.
-    check_settings(dataclasses.replace(settings, token=None, host="0.0.0.0", oauth_password=hashed,
+    check_settings(dataclasses.replace(settings, token=None, host="0.0.0.0",
+                                       oauth_password=PasswordHash.from_plain("en-lang-adgangskode-til-pantry"),
                                        public_url="https://pantry.example.ts.net"))
 
 
