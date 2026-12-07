@@ -18,7 +18,7 @@ Menuen nederst har fem punkter: Lager, Indkøb, Tilføj, Bekræft og Optæl.
 | Zone | Varerne i en zone, grupperet efter kategori, med farve for holdbarhed. Hver vare har knapperne Brugt og Halvt. Knappen med de tre prikker åbner et ark, hvor du også kan flytte varen til en anden zone eller kassere den med årsag. |
 | Tilføj | Ny vare med mængde, enhed, zone, holdbarhed og kategori. Navnefeltet foreslår kendte varer. Scanner stregkoder. |
 | Pak en levering ud | Flere varer i træk. Scan eller skriv en vare, tjek mængde og zone, og tryk Næste vare. Til sidst viser appen, hvad der blev lagt i hver zone. |
-| Indkøb | Varer under baseline med manglende mængde. Kryds af, mens du handler. Krydserne huskes på telefonen. Listen kan kopieres. |
+| Indkøb | Varer under baseline og det, I selv skriver på listen. Krydser og linjer deles med hele husstanden. Listen kan kopieres. |
 | Bekræft | Madplanens åbne spørgsmål: blev retten lavet, og hvor meget blev der brugt? |
 | Optæl | Gå en zone igennem vare for vare: stadig der, væk eller ny mængde. |
 | Startpakke | Almindelige basisvarer til de zoner, I holder styr på, med tillæg for børnefamilie og vegetar. Sæt flueben ved det, I har, og tryk Læg på lager. Varerne kommer på lager og på baselinen. Det, der allerede er på lager, er krydset af og lægges ikke på igen. |
@@ -254,3 +254,17 @@ Billederne forlader ikke telefonen.
   `compose.tailscale.yaml`, eller gå tilbage til `token`.
 - **"Ukendt adresse" med `none`:** adressen står ikke i `PANTRY_ALLOWED_HOSTS`. Tilføj den, og
   genstart.
+
+### Indkøb uden forbindelse
+
+Åbn Indkøb med net, inden du går i butikken. Appen gemmer den viste liste på telefonen, når den
+kører over HTTPS. Du kan læse listen, tilføje en linje og sætte kryds uden net. Ændringer sendes,
+når du åbner Pantry igen med net. Et tryk på **Læg på lager** kræver net og gør de afkrydsede
+linjer til lagervarer. Hvis flere produkter passer, beder appen dig vælge. Andre sider kræver net.
+
+### I Home Assistant
+
+Pantry til Home Assistant åbnes fra sidemenuen. Home Assistant står for adgang, og navnet fra
+Home Assistant vises i historikken, når det følger med. Appen bruger sit eget Pantry-lager.
+Den installerbare webapp og offline-indkøb er tilgængelige på en selvstændig Pantry-server.
+MCP kræver sin egen forbindelse. Ingress giver adgang til brugerfladen.

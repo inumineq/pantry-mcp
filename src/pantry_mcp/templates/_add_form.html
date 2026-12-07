@@ -28,7 +28,7 @@
   <label>Vare
     <input name="name" value="{{ form.name or '' }}" list="product-options" required
            placeholder="Fx Letmælk" autocapitalize="sentences" enterkeyhint="next"
-           hx-get="/app/produkter" hx-trigger="input changed delay:250ms" hx-target="#product-options"
+           hx-get="{{ app_root(request) }}produkter" hx-trigger="input changed delay:250ms" hx-target="#product-options"
            hx-swap="innerHTML">
   </label>
   <datalist id="product-options"></datalist>

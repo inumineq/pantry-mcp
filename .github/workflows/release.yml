@@ -103,3 +103,19 @@ jobs:
           case "$GITHUB_REF_NAME" in *-*) prerelease="--prerelease" ;; esac
           gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" \
             --title "$GITHUB_REF_NAME" --generate-notes $prerelease
+
+  home-assistant:
+    needs: github-release
+    if: github.repository == 'inumineq/pantry-mcp' && !contains(github.ref_name, '-')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Opdatér Home Assistant-appen
+        env:
+          GH_TOKEN: ${{ secrets.PANTRY_HA_RELEASE_TOKEN }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "Home Assistant-workflowet kan startes manuelt i inumineq/pantry-mcp-homeassistant."
+            exit 0
+          fi
+          gh workflow run pantry-release.yml --repo inumineq/pantry-mcp-homeassistant \
+            -f "version=${GITHUB_REF_NAME#v}"

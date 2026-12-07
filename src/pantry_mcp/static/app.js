@@ -60,7 +60,8 @@
   // HTMX bytter kun appens egne sider ind (HTML med 2xx eller 4xx). En serverfejl, en proxys fejlside
   // eller FastAPI's JSON-fejl ville ellers erstatte hele appen med rå tekst.
 
-  const toLogin = () => location.assign("/app/login");
+  const appPath = document.querySelector('meta[name="pantry-app"]').content;
+  const toLogin = () => location.assign(appPath + "login");
 
   document.addEventListener("htmx:beforeSwap", (event) => {
     const { xhr } = event.detail;
@@ -337,55 +338,6 @@
 
   // --- Indkøb: kryds af, tæl og kopiér -------------------------------------------------------------
 
-  function refreshShopping(root) {
-    const boxes = [...root.querySelectorAll("[data-line]")];
-    const checked = boxes.filter((box) => box.checked).length;
-    root.querySelector("[data-checked]").textContent = checked;
-    const bar = root.querySelector(".progress");
-    bar.setAttribute("aria-valuenow", checked);
-    bar.firstElementChild.style.width = `${boxes.length ? (100 * checked) / boxes.length : 0}%`;
-    root.querySelector("[data-all-checked]").hidden = checked !== boxes.length;
-    return boxes;
-  }
-
-  function initShopping() {
-    const root = document.querySelector("[data-shopping]");
-    if (!root) return;
-    let saved = [];
-    try { saved = JSON.parse(store.get("pantry.shopping") || "[]"); } catch { /* start forfra */ }
-    root.querySelectorAll("[data-line]").forEach((box) => { box.checked = saved.includes(box.dataset.line); });
-    refreshShopping(root);
-  }
-
-  document.addEventListener("change", (event) => {
-    const box = event.target.closest("[data-line]");
-    if (!box) return;
-    const boxes = refreshShopping(box.closest("[data-shopping]"));
-    store.set("pantry.shopping", JSON.stringify(boxes.filter((b) => b.checked).map((b) => b.dataset.line)));
-    buzz(box.checked ? 10 : 5);
-  });
-
-  document.addEventListener("click", async (event) => {
-    const button = event.target.closest("[data-copy]");
-    if (!button) return;
-    const root = button.closest("[data-shopping]");
-    const status = root.querySelector("[data-copy-status]");
-    const lines = [...root.querySelectorAll("[data-line]")].filter((box) => !box.checked).map((box) => box.dataset.line);
-    const text = lines.join("\n");
-    try {
-      await navigator.clipboard.writeText(text);
-      status.textContent = "";
-      toast(lines.length ? `Kopieret: ${lines.length} ${lines.length === 1 ? "vare" : "varer"}` : "Alt er krydset af.");
-      buzz(10);
-    } catch {
-      const area = root.querySelector("[data-copy-text]");
-      area.value = text;
-      area.closest("details").open = true;
-      area.select();
-      status.textContent = "Markér teksten, og kopiér den.";
-    }
-  });
-
   // --- Tal, der tæller op --------------------------------------------------------------------------
 
   function countUp() {
@@ -459,7 +411,7 @@
         return;
       }
     }
-    if (event.target.closest("[data-onboarding-done]")) store.set("pantry.onboarded", "1");
+    if (event.target.closest("[data-onboarding-done]")) store.set(appPath === "/app/" ? "pantry.onboarded" : `pantry.onboarded:${appPath}`, "1");
 
     if (event.target.closest("[data-install]") && installPrompt) {
       installPrompt.prompt();
@@ -491,7 +443,6 @@
   // --- Start ---------------------------------------------------------------------------------------
 
   function init() {
-    initShopping();
     initOnboarding();
     countUp();
     if (document.querySelector("main [data-haptic]")) buzz(15);

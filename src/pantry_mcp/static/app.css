@@ -267,16 +267,22 @@ details > :not(summary) { margin-bottom: 14px; }
 .count-name { font-size: 26px; line-height: 1.15; letter-spacing: -0.03em; font-weight: 600; }
 .count-card label { text-align: left; }
 .checklist .row { cursor: pointer; }
-.checklist input { position: absolute; opacity: 0; width: 1px; min-height: 0; height: 1px; }
+.checklist input[type="checkbox"] { position: absolute; opacity: 0; width: 1px; min-height: 0; height: 1px; }
 .box { width: 26px; height: 26px; border: 1px solid var(--ink); background: var(--inside); display: grid; place-items: center; flex: none;
        color: var(--on-accent); transition: background-color .15s var(--out); }
 .box .ico { stroke-dasharray: 24; stroke-dashoffset: 24; transition: stroke-dashoffset .25s var(--out); stroke-width: 2; }
-.checklist input:checked + .box { background: var(--pea); }
-.checklist input:checked + .box .ico { stroke-dashoffset: 0; }
-.checklist input:focus-visible + .box { outline: 2px solid var(--ink); outline-offset: 2px; }
+.checklist input[type="checkbox"]:checked + .box { background: var(--pea); }
+.checklist input[type="checkbox"]:checked + .box .ico { stroke-dashoffset: 0; }
+.checklist input[type="checkbox"]:focus-visible + .box { outline: 2px solid var(--ink); outline-offset: 2px; }
 .checklist strong { background: linear-gradient(currentColor, currentColor) no-repeat 0 55% / 0 1px; transition: background-size .3s var(--out), color .2s; align-self: flex-start; }
-.checklist input:checked ~ .grow strong { background-size: 100% 1px; color: var(--muted); }
-.checklist input:checked ~ .mono { color: var(--muted); }
+.checklist input[type="checkbox"]:checked ~ .grow strong { background-size: 100% 1px; color: var(--muted); }
+.checklist input[type="checkbox"]:checked ~ .mono { color: var(--muted); }
+[data-shopping] .add-line { display: flex; gap: 8px; align-items: center; margin-block: 12px; }
+[data-shopping] .add-line input { flex: 1; min-width: 0; }
+[data-shopping] li.line { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+[data-shopping] li.line > .row { grid-column: 1; }
+[data-shopping] [data-choice] { grid-column: 1 / -1; padding: 0 12px; }
+
 
 /* bundmenu */
 .tabs { position: fixed; z-index: 30; bottom: 0; left: 50%; translate: -50% 0; width: 100%; max-width: 560px; display: grid;

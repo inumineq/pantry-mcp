@@ -7,6 +7,7 @@
 "use strict";
 
 (() => {
+  const appRoot = new URL(document.querySelector('meta[name="pantry-app"]').content, location.href);
   const FORMATS = ["ean_13", "ean_8", "upc_a", "upc_e"];
   const EAN = /^(\d{8}|\d{12,14})$/;
   const SCAN_EVERY_MS = 120;
@@ -37,7 +38,7 @@
     if (window.ZXing) return Promise.resolve(window.ZXing);
     return new Promise((resolve, reject) => {
       const script = document.createElement("script");
-      script.src = "/static/vendor/zxing.min.js";
+      script.src = new URL("../static/vendor/zxing.min.js", appRoot).href;
       script.onload = () => resolve(window.ZXing);
       script.onerror = () => reject(new Error("ZXing kunne ikke indlæses"));
       document.head.appendChild(script);
@@ -334,8 +335,8 @@
     say("Slår varen op …", false);
     let data;
     try {
-      const resp = await fetch(`/app/ean/${encodeURIComponent(ean)}`, { credentials: "same-origin" });
-      if (resp.status === 401) return location.assign("/app/login");
+      const resp = await fetch(new URL(`ean/${encodeURIComponent(ean)}`, appRoot), { credentials: "same-origin" });
+      if (resp.status === 401) return location.assign(new URL("login", appRoot));
       data = await resp.json();
     } catch {
       say("Opslaget fejlede. Skriv navnet selv.", false);

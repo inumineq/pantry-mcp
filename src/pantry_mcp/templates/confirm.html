@@ -11,16 +11,16 @@
 <article class="question">
   <p class="question-step mono">{{ loop.index }} af {{ questions|length }}</p>
   <p class="question-text">{{ q.question }}</p>
-  <form method="post" action="/app/bekraeft/{{ q.assumption_id }}/ja">
+  <form method="post" action="{{ app_root(request) }}bekraeft/{{ q.assumption_id }}/ja">
     <button class="primary wide">Ja, {{ q.assumed|num }}{% if q.unit != 'stk' %} {{ q.unit }}{% endif %}</button>
   </form>
-  <form class="inline" method="post" action="/app/bekraeft/{{ q.assumption_id }}/maengde">
+  <form class="inline" method="post" action="{{ app_root(request) }}bekraeft/{{ q.assumption_id }}/maengde">
     <label>Anden mængde{% if q.unit %} ({{ q.unit }}){% endif %}
       {{ stepper("quantity", placeholder=q.assumed|num, required=true) }}
     </label>
     <button>Gem</button>
   </form>
-  <form method="post" action="/app/ret/{{ q.meal_id }}/ikke-lavet">
+  <form method="post" action="{{ app_root(request) }}ret/{{ q.meal_id }}/ikke-lavet">
     <button class="wide quiet-button">{{ q.meal }} blev ikke lavet</button>
   </form>
 </article>

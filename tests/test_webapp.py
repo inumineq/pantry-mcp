@@ -91,7 +91,7 @@ def test_overview_shows_zone_counts_use_soon_and_shortage(client):
     assert text.index("Brug snart") < text.index("Fryser")
     assert "Yoghurt" in text and "Letmælk" in text  # udløbet og under 3 dage
     assert "Bolognese" not in text.split("Zoner")[0]
-    assert "1 vare under baseline" in text
+    assert "1 på indkøbslisten" in text
 
 
 def test_zone_groups_by_category_with_colour_codes(client):
@@ -727,7 +727,10 @@ def test_ean_lookup_tells_an_unknown_code_from_open_food_facts_being_unreachable
 def test_shopping_list_has_checkboxes_and_copy_text(client):
     fill(conn_of(client))
     text = client.get("/app/indkoeb", headers=AUTH).text
-    assert 'data-line="Hakkede tomater: 2 dåse"' in text
+    assert 'data-check' in text
+    assert "Hakkede tomater" in text
+    assert "2 dåse" in text
+    assert "data-copy-text" in text
     assert "Kopiér liste" in text
 
 

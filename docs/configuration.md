@@ -59,3 +59,9 @@ Disse læses kun af compose-filerne, ikke af Pantry selv.
 `PANTRY_OAUTH_PASSWORD` sendes videre til Pantry i begge compose-filer, `PANTRY_ALLOWED_HOSTS` kun i
 `compose.tailscale.yaml`. Tomme værdier betyder "ikke sat", så begge filer kan startes uden
 `.env`, bortset fra `TS_AUTHKEY`. `compose.tailscale.yaml` sætter selv `PANTRY_HOST=127.0.0.1`.
+
+## Home Assistant ingress
+
+Home Assistant-appen sætter selv `PANTRY_HOME_ASSISTANT_INGRESS=true`. I den tilstand åbner
+Pantry brugerfladen for Home Assistant Supervisor, og Home Assistant håndterer login. REST og MCP
+bruges via en selvstændig installation af Pantry.

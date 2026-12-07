@@ -38,12 +38,13 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from markupsafe import Markup
+from pydantic import BaseModel, Field
 
 from pantry_mcp import __version__, auth, devices
 from pantry_mcp.auth import Gate, PantryOAuthProvider, Setup, bearer_ok
 from pantry_mcp.config import MIN_SECRET_LENGTH, PasswordHash, Settings
 from pantry_mcp.domain import ACTOR, Ambiguous, EventType, PantryError, Source
-from pantry_mcp.services import baseline, history, imports, matching, meals, off, starter, stock
+from pantry_mcp.services import history, imports, matching, meals, off, shopping, starter, stock
 
 PREFIX = "/app"
 LOGIN = PREFIX + "/login"
@@ -140,7 +141,7 @@ def _setup(request: Request) -> Setup | None:
 
 
 def _open(request: Request) -> bool:
-    return _settings(request).app_auth == "none"
+    return bool(request.scope.get("pantry_ingress")) or _settings(request).app_auth == "none"
 
 
 async def _legacy_session(request: Request) -> str:
@@ -172,6 +173,9 @@ def _known_hosts(settings: Settings) -> set[str | None]:
 
 
 async def require_access(request: Request) -> None:
+    if request.scope.get("pantry_ingress"):
+        ACTOR.set(request.headers.get("x-remote-user-name") or request.headers.get("x-remote-user-display-name"))
+        return
     settings = _settings(request)
     if settings.app_auth == "none":
         host = _host_port(request.headers.get("host", ""), 0)[0]
@@ -300,6 +304,17 @@ templates.env.globals.update(freshness=freshness, icon=_ICON_MACRO.module.icon,
                              version=__version__, units=UNITS, discard_reasons=DISCARD_REASONS)
 
 
+def path_prefix(request: Request) -> str:
+    return request.scope.get("pantry_ingress") or request.scope.get("root_path", "").rstrip("/")
+
+
+def app_root(request: Request) -> str:
+    return path_prefix(request) + PREFIX + "/"
+
+
+templates.env.globals.update(app_root=app_root, path_prefix=path_prefix)
+
+
 def _page(request: Request, template: str, *, status: int = 200, headers: dict[str, str] | None = None,
           **context: Any) -> HTMLResponse:
     context.setdefault("kiosk", request.query_params.get("kiosk") == "1")
@@ -419,7 +434,7 @@ def overview(request: Request, conn: Conn) -> HTMLResponse:
         request, "overview.html",
         zones=stock.list_locations(conn),
         soon=stock.get_expiring(conn, days=SOON_DAYS),
-        shortage=len(baseline.get_shopping_suggestions(conn)),
+        shortage=sum(not line["checked"] for line in _shopping_state(conn)["lines"]),
         pending=_pending_count(conn),
         devices=not _open(request),
         focus_kinds=starter.focus_zones(starter.get_focus(conn)),
@@ -680,11 +695,99 @@ def _int(text: str | None) -> int | None:
 # --- Indkøb --------------------------------------------------------------------------------
 
 
+def _shopping_state(conn: sqlite3.Connection) -> dict[str, Any]:
+    listed = shopping.get_list(conn)
+    lines = []
+    for row in listed["suggestions"]:
+        amount = f"{num(row['missing'])} {row['unit']}"
+        note = row["preferred_store"] or ""
+        if row["uncertain"]:
+            note = "Der ligger også noget i en anden enhed, som ikke er talt med."
+        lines.append({"key": row["key"], "kind": "baseline", "title": row["name"], "amount": amount,
+                      "checked": row["checked"], "note": note,
+                      "copy": f"{row['search_term'] or row['name']}: {amount}"})
+    lines.extend({"key": row["key"], "kind": "free", "title": row["text"], "amount": "",
+                  "checked": row["checked"], "note": "Fra assistenten" if row["added_by"] == "mcp" else "",
+                  "copy": row["text"]} for row in listed["free_lines"])
+    return {"lines": lines, "mark": listed["mark"], "generated_at": listed["generated_at"]}
+
+
+class ShoppingChanges(BaseModel):
+    changes: list[dict[str, Any]] = Field(max_length=shopping.MAX_CHANGES)
+
+
+class ShoppingChoice(BaseModel):
+    product_id: int | None = Field(default=None, ge=1, le=2**63 - 1)
+    name: str | None = Field(default=None, min_length=1, max_length=shopping.TEXT_MAX)
+
+
+class ShoppingStock(BaseModel):
+    lines: list[str] = Field(min_length=1, max_length=200)
+    choices: dict[str, ShoppingChoice] = Field(default_factory=dict)
+
+
 @router.get("/indkoeb")
-def shopping(request: Request, conn: Conn) -> HTMLResponse:
-    suggestions = baseline.get_shopping_suggestions(conn)
-    text = "\n".join(f"{s['search_term'] or s['name']}: {num(s['missing'])} {s['unit']}" for s in suggestions)
-    return _page(request, "shopping.html", suggestions=suggestions, text=text)
+def shopping_page(request: Request, conn: Conn) -> HTMLResponse:
+    return _page(request, "shopping.html", state=_shopping_state(conn))
+
+
+@router.get("/indkoeb/liste")
+def shopping_state(conn: Conn) -> dict[str, Any]:
+    return _shopping_state(conn)
+
+
+@router.post("/indkoeb/aendringer", dependencies=writes)
+def shopping_changes(conn: Conn, body: ShoppingChanges) -> dict[str, Any]:
+    result = shopping.apply_changes(conn, body.changes, source=SRC)
+    return {**_shopping_state(conn), **result}
+
+
+@router.post("/indkoeb/paa-lager", dependencies=writes, response_model=None)
+def shopping_stock(conn: Conn, body: ShoppingStock) -> dict[str, Any] | JSONResponse:
+    try:
+        choices = {key: choice.model_dump(exclude_none=True) for key, choice in body.choices.items()}
+        result = shopping.stock_lines(conn, body.lines, choices, source=SRC, actor=ACTOR.get())
+    except PantryError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+    outcomes = result["outcomes"]
+    count = sum(row["status"] == "stocked" for row in outcomes)
+    message = f"Lagt på lager: {count}."
+    if any(row["status"] == "needs_choice" for row in outcomes):
+        message += " Vælg, hvilke varer de resterende linjer dækker."
+    return {**_shopping_state(conn), "outcomes": outcomes, "message": message}
+
+
+def _offline_build() -> str:
+    digest = hashlib.sha256()
+    for folder in ("static", "templates"):
+        for file in sorted((PACKAGE / folder).rglob("*")):
+            if file.is_file():
+                digest.update(file.relative_to(PACKAGE).as_posix().encode())
+                digest.update(file.read_bytes())
+    return f"{__version__}-{digest.hexdigest()[:16]}"
+
+
+OFFLINE_BUILD = _offline_build()
+
+
+@public.get(PREFIX + "/sw.js")
+def service_worker(request: Request) -> Response:
+    static = path_prefix(request) + STATIC + "/"
+    shell = [static + f.relative_to(PACKAGE / "static").as_posix()
+             for f in sorted((PACKAGE / "static").rglob("*")) if f.is_file() and f.suffix != ".txt"
+             and f.name != "zxing.min.js"]
+    body = templates.get_template("sw.js").render(build=OFFLINE_BUILD, shell=shell, static=static)
+    return Response(body, media_type="text/javascript", headers=SECURITY_HEADERS)
+
+
+@public.get(PREFIX + "/offline")
+def offline_page(request: Request) -> HTMLResponse:
+    return _page(request, "offline.html", bare=True, offline_page=True)
+
+
+@public.get(PREFIX + "/indkoeb/offline")
+def offline_shopping(request: Request) -> HTMLResponse:
+    return _page(request, "shopping.html", state={"lines": [], "mark": 0, "generated_at": None}, offline=True)
 
 
 # --- Bekræft -------------------------------------------------------------------------------

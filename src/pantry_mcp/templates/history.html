@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block title %}Historik{% endblock %}
-{% block header %}<a class="square" href="/app/" aria-label="Til lageret">{{ icon("back") }}</a><h1>Historik</h1>{% endblock %}
+{% block header %}<a class="square" href="{{ app_root(request) }}" aria-label="Til lageret">{{ icon("back") }}</a><h1>Historik</h1>{% endblock %}
 {% block main %}
 <section class="block">
   <h2>Madspild pr. måned</h2>

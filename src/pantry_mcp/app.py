@@ -15,6 +15,7 @@ import json
 import logging
 import math
 import os
+import re
 import sqlite3
 import sys
 import time
@@ -238,6 +239,47 @@ class SecurityHeaders:
         await self.app(scope, receive, send_with_headers)
 
 
+class HomeAssistantIngress:
+    """Accepter kun Supervisor som proxy, og behold appens stier under dens ingress-præfiks."""
+
+    SUPERVISOR = "172.30.32.2"
+    PREFIX = re.compile(r"/api/hassio_ingress/[A-Za-z0-9_-]+")
+    LOCAL_ACCESS_PATHS = (webapp.LOGIN, webapp.SETUP, webapp.INVITATION, webapp.PREFIX + "/enheder")
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        peer, _ = scope.get("client") or ("", 0)
+        path = scope["path"]
+        if path == "/healthz" and peer in (LOOPBACK, "::1"):
+            await self.app(scope, receive, send)
+            return
+        prefix = _header(scope, b"x-forwarded-prefix") or _header(scope, b"x-ingress-path") or ""
+        if (peer != self.SUPERVISOR or not self.PREFIX.fullmatch(prefix)
+                or not webapp.is_app_path(path)
+                or any(path == p or path.startswith(p + "/") for p in self.LOCAL_ACCESS_PATHS)):
+            await _reject(send, 403, "Kun tilgængelig via Home Assistant.")
+            return
+
+        async def send_for_ingress(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                headers = MutableHeaders(scope=message)
+                headers["X-Frame-Options"] = "SAMEORIGIN"
+                csp = headers.get("Content-Security-Policy", webapp.SECURITY_HEADERS["Content-Security-Policy"])
+                headers["Content-Security-Policy"] = csp.replace("frame-ancestors 'none'", "frame-ancestors 'self'")
+                for name in ("Location", "HX-Redirect"):
+                    value = headers.get(name, "")
+                    if value.startswith("/app/") or value == "/app":
+                        headers[name] = prefix + value
+            await send(message)
+
+        await self.app({**scope, "pantry_ingress": prefix}, receive, send_for_ingress)
+
+
 # --- App -----------------------------------------------------------------------------------
 
 
@@ -280,7 +322,7 @@ def create_app(settings: Settings) -> FastAPI:
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         async with server.session_manager.run():
             log.info("started", extra={"fields": {"auth": settings.token is not None, "oauth": oauth is not None}})
-            if app.state.setup is not None:
+            if app.state.setup is not None and not settings.home_assistant_ingress:
                 address = settings.public_url or f"http://localhost:{settings.port}"
                 log.warning(f"Pantry er ikke sat op. Åbn /app/opsaetning på serverens adresse, fx "
                             f"{address}/app/opsaetning, og skriv engangskoden {app.state.setup.code}. "
@@ -316,6 +358,8 @@ def create_app(settings: Settings) -> FastAPI:
     app.add_middleware(AccessGuard, token=settings.token, oauth=oauth)
     app.add_middleware(RequestLog)
     app.add_middleware(SecurityHeaders)
+    if settings.home_assistant_ingress:
+        app.add_middleware(HomeAssistantIngress)
     return app
 
 
@@ -336,7 +380,8 @@ def run(settings: Settings) -> None:
                         f"samme ejer (chown -R {os.getuid()} <mappen>), eller brug et named volume.")
         log.error(message)
         raise SystemExit(f"pantry-mcp serve: {message}") from None
-    uvicorn.run(app, host=settings.host, port=settings.port, log_config=None, access_log=False)
+    uvicorn.run(app, host=settings.host, port=settings.port, log_config=None, access_log=False,
+                proxy_headers=not settings.home_assistant_ingress)
 
 
 def _unwritable(db_path: Path) -> Path | None:

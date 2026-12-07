@@ -305,3 +305,29 @@ Visuelt udtryk: Pantry er stedet, hvor vi opbevarer mad og varer, en livsnerve i
 Jordnært, afdæmpede farver og eget udtryk. Ingen generisk AI-æstetik. Udtrykket findes
 gennem en brainstorm- og prototypeproces med flere retninger side om side, før noget bygges.
 Starter først, når produktet virker (efter fase 2–3).
+
+## Den fælles indkøbsliste
+
+Migration 005 gemmer frie linjer, krydser og behandlede ændringsnøgler. Forslag beregnes stadig
+fra baseline. En klient sender en unik nøgle pr. ændring og den viste lagerhændelse ved kryds på
+et baselineforslag. En senere genopfyldning ophæver krydset. `get_shopping_suggestions` beholder
+`suggestions` og tilføjer `free_lines` og afkrydsninger. `add_to_shopping_list` tilføjer fritekst
+og understøtter `dry_run`. Lagerets interne `add_stock` kan vælge et eksisterende produkt med
+`product_id`, når navnet ikke er entydigt.
+
+`/app/indkoeb` viser listen. `/liste`, `/aendringer` og `/paa-lager` under den sti bruges af
+appen med almindelig Pantry-adgang og CSRF-tjek på skrivninger. Service workeren gemmer kun
+offentlige skabeloner og statiske filer. Den senest viste liste og offlinekøen ligger i
+browserens lokale lager. Der synkroniseres ved synlig side, ved genforbindelse og hvert 20.
+sekund på indkøbssiden.
+
+## Home Assistant
+
+Ingress-tilstanden accepterer brugerfladen fra Supervisor og lader Home Assistant håndtere
+login. Den bruger proxyens præfiks til links, formularer, statiske filer og redirects. REST, MCP,
+Pantrys egne enhedsindstillinger og den selvstændige webapps offlinecache er uden for ingress.
+
+Home Assistant-appen ligger i det separate repository `inumineq/pantry-mcp-homeassistant`.
+Efter en stabil udgivelse kan release-workflowet opdatere appens version og basisimage via
+`PANTRY_HA_RELEASE_TOKEN`, en GitHub-token med Actions-skriveadgang til det repository.
+Workflowet `Opdatér Pantry-version` kan også startes manuelt dér efter en udgivelse.

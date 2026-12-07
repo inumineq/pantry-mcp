@@ -8,7 +8,6 @@
   "start_url": "/app/",
   "scope": "/app/",
   "display": "standalone",
-  "orientation": "portrait",
   "background_color": "#ECEDE5",
   "theme_color": "#ECEDE5",
   "categories": ["food", "lifestyle", "productivity"],

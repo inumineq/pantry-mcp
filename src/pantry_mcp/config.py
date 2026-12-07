@@ -64,6 +64,7 @@ class Settings:
     app_auth: str = "token"
     # Værter, appen svarer på med "none" ud over localhost og PANTRY_PUBLIC_URL's vært. Små bogstaver, uden port.
     allowed_hosts: frozenset[str] = frozenset()
+    home_assistant_ingress: bool = False
 
     @property
     def oauth_enabled(self) -> bool:
@@ -82,5 +83,6 @@ class Settings:
             oauth_password=PasswordHash.from_plain(password) if password else None,
             public_url=public_url,
             app_auth=os.environ.get("PANTRY_APP_AUTH", "token").strip().lower() or "token",
+            home_assistant_ingress=os.environ.get("PANTRY_HOME_ASSISTANT_INGRESS", "").lower() in ("1", "true"),
             allowed_hosts=frozenset(os.environ.get("PANTRY_ALLOWED_HOSTS", "").replace(",", " ").lower().split()),
         )
