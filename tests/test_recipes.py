@@ -77,6 +77,16 @@ def test_check_recipe_respects_reservations(conn):
     assert [(i["available"], i["missing"]) for i in res["partial"]] == [(2.0, 1.0)]
 
 
+def test_ingredients_do_not_match_inside_other_words(conn):
+    liver = add(conn, "Leverpostej", 1, "køl")
+    add(conn, "Basmatiris", 1, "skab", unit="kg")
+    res = recipes.check_recipe(conn, [{"name": "ost", "quantity": 100, "unit": "g"}, {"name": "is", "quantity": 1}])
+    assert [i["name"] for i in res["missing"]] == ["ost", "is"]
+    res = recipes.consume_recipe(conn, [{"name": "ost", "quantity": 1}], dry_run=False)
+    assert (res["consumed"], [m["name"] for m in res["missing"]]) == ([], ["ost"])
+    assert stock.stock_view(conn, liver["id"])["quantity"] == 1.0
+
+
 def test_check_recipe_without_quantity_only_checks_presence(conn):
     add(conn, "Æg", 1, "køl")
     res = recipes.check_recipe(conn, [{"name": "æg"}, {"name": "persille"}])
@@ -89,6 +99,8 @@ def test_check_recipe_rejects_bad_input(conn):
         recipes.check_recipe(conn, [])
     with pytest.raises(PantryError):
         recipes.check_recipe(conn, [{"name": "æg", "quantity": -1}])
+    with pytest.raises(PantryError):
+        recipes.check_recipe(conn, [{"name": "æg", "quantity": float("inf")}])
 
 
 # --- consume_recipe --------------------------------------------------------------

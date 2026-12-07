@@ -104,6 +104,21 @@ async def test_ambiguous_gives_409_and_pantry_error_400(settings, frozen_now):
         assert (await http.post("/api/v1/stock/consume", json={"amount": 1})).status_code == 422
 
 
+async def test_non_finite_numbers_are_a_validation_error_not_500(settings, frozen_now):
+    async with running(settings) as (_, http):
+        await add(http, MILK)
+        consume = await http.post("/api/v1/stock/consume", json={"ref": "letmælk", "amount": "NaN"})
+        assert consume.status_code == 400 and consume.json()["status"] == "error"
+        json = {"Content-Type": "application/json"}
+        for raw in ("NaN", "1e999"):
+            adjust = await http.post("/api/v1/stock/adjust", headers=json,
+                                     content=f'{{"ref": "letmælk", "quantity": {raw}}}')
+            assert adjust.status_code == 422
+        added = await http.post("/api/v1/stock", headers=json,
+                                content='{"items": [{"name": "Mel", "quantity": 1e999, "location": "skab"}]}')
+        assert added.status_code == 422
+
+
 async def test_baseline_and_shopping_suggestions(settings, frozen_now):
     async with running(settings) as (application, http):
         await add(http, {**MILK, "quantity": 1})

@@ -3,7 +3,7 @@
 from typing import Any
 
 from mcp.server.mcpserver import MCPServer
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, FiniteFloat
 
 from pantry_mcp.domain import Source, ok
 from pantry_mcp.services import stock
@@ -12,7 +12,7 @@ from pantry_mcp.tools import Context, guarded
 
 class NewStockItem(BaseModel):
     name: str = Field(description='Varens navn, fx "Letmælk 1,5% øko." eller "Bolognese".')
-    quantity: float = Field(gt=0, description="Mængde i enheden, fx 6 (portioner) eller 1 (stk).")
+    quantity: FiniteFloat = Field(gt=0, description="Mængde i enheden, fx 6 (portioner) eller 1 (stk).")
     location: str = Field(description='Zone: navn eller præfiks, fx "Fryser", "køl", "skab".')
     unit: str | None = Field(None, description='Enhed, fx "stk", "portion", "g", "l". Standard: varens enhed.')
     best_before: str | None = Field(None, description="Holdbarhedsdato ÅÅÅÅ-MM-DD, hvis den er kendt.")
@@ -78,7 +78,7 @@ def register(server: MCPServer, ctx: Context) -> None:
     @server.tool()
     @guarded
     def consume_stock(
-        ref: str | int, amount: float | str, location: str | None = None, dry_run: bool = False
+        ref: str | int, amount: FiniteFloat | str, location: str | None = None, dry_run: bool = False
     ) -> dict[str, Any]:
         """Registrér at noget er brugt eller spist, fx "vi har brugt 2 portioner bolognese".
 
@@ -91,7 +91,7 @@ def register(server: MCPServer, ctx: Context) -> None:
     @server.tool()
     @guarded
     def adjust_stock(
-        ref: str | int, quantity: float, location: str | None = None, dry_run: bool = False
+        ref: str | int, quantity: FiniteFloat, location: str | None = None, dry_run: bool = False
     ) -> dict[str, Any]:
         """Ret mængden efter en optælling, eller bekræft at varen stadig er der (send samme mængde).
 
@@ -104,7 +104,7 @@ def register(server: MCPServer, ctx: Context) -> None:
     def move_stock(
         ref: str | int,
         to_location: str,
-        quantity: float | None = None,
+        quantity: FiniteFloat | None = None,
         location: str | None = None,
         dry_run: bool = False,
     ) -> dict[str, Any]:
@@ -120,7 +120,7 @@ def register(server: MCPServer, ctx: Context) -> None:
     def discard_stock(
         ref: str | int,
         reason: str,
-        amount: float | str | None = None,
+        amount: FiniteFloat | str | None = None,
         location: str | None = None,
         dry_run: bool = False,
     ) -> dict[str, Any]:

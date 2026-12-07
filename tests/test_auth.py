@@ -10,11 +10,13 @@ from urllib.parse import parse_qs, urlsplit
 
 import httpx2
 import pytest
+import uvicorn
 from mcp.client import Client
 from mcp.client.auth import OAuthClientProvider
 from mcp.client.streamable_http import streamable_http_client
 from mcp.shared.auth import AuthorizationCodeResult, OAuthClientInformationFull, OAuthClientMetadata, OAuthToken
 
+from pantry_mcp import auth
 from pantry_mcp.app import JsonFormatter, UnsafeConfig, check_settings, create_app
 from pantry_mcp.cli import main
 from pantry_mcp.config import PasswordHash
@@ -64,8 +66,8 @@ async def start_login(http, client: dict, challenge: str, redirect: str = REDIRE
     return parse_qs(location.query)["request"][0]
 
 
-async def login(http, request_id: str, password: str = PASSWORD) -> httpx2.Response:
-    return await http.post("/login", data={"request": request_id, "password": password})
+async def login(http, request_id: str, password: str = PASSWORD, headers: dict | None = None) -> httpx2.Response:
+    return await http.post("/login", data={"request": request_id, "password": password}, headers=headers)
 
 
 async def code_for(http, client: dict, challenge: str) -> str:
@@ -225,15 +227,102 @@ async def test_wrong_password_gives_no_code_and_login_request_is_single_use(oaut
     assert "frame-ancestors 'none'" in wrong.headers["content-security-policy"]
 
 
-async def test_login_is_locked_after_repeated_failures(oauth_settings):
-    async with running(oauth_settings) as (_, http):
-        client = await register(http)
-        _, challenge = pkce()
-        request_id = await start_login(http, client, challenge)
-        for _ in range(10):
-            assert (await login(http, request_id, "forkert")).status_code == 401
-        locked = await login(http, request_id)
-    assert locked.status_code == 429
+# --- spærring pr. afsender bag en proxy på samme maskine ----------------------------------
+
+OWNER = "198.51.100.7"
+ATTACKER = "203.0.113.5"
+
+
+@pytest.fixture
+def served(oauth_settings, monkeypatch):
+    """`async with served() as connect`: appen, som `pantry-mcp serve` kører den under uvicorn.
+
+    uvicorn sætter klienten fra X-Forwarded-For, når forbindelsen kommer fra loopback (`proxy_headers`).
+    `connect(peer)` er en klient, hvis forbindelse kommer fra `peer`."""
+    monkeypatch.delenv("FORWARDED_ALLOW_IPS", raising=False)
+
+    @asynccontextmanager
+    async def serve():
+        application = create_app(oauth_settings)
+        config = uvicorn.Config(application, log_config=None)
+        config.load()
+
+        def connect(peer: str = "127.0.0.1") -> httpx2.AsyncClient:
+            transport = httpx2.ASGITransport(app=config.loaded_app, client=(peer, 50000))
+            return httpx2.AsyncClient(transport=transport, base_url=BASE)
+
+        async with application.router.lifespan_context(application):
+            yield connect
+
+    return serve
+
+
+def via(sender: str) -> dict:
+    """Headeren, som proxyen (Tailscale Serve og Funnel, Caddy, nginx) sender med klientens adresse."""
+    return {"X-Forwarded-For": sender}
+
+
+async def app_login(http, password: str, headers: dict | None = None) -> int:
+    resp = await http.post("/app/login", data={"password": password}, headers={"Origin": BASE, **(headers or {})})
+    return resp.status_code
+
+
+async def oauth_login(http, password: str, headers: dict) -> int:
+    request_id = await start_login(http, await register(http), pkce()[1])
+    return (await login(http, request_id, password, headers)).status_code
+
+
+async def test_failures_from_one_sender_do_not_lock_out_another(served):
+    async with served() as connect, connect() as http:
+        for _ in range(auth.MAX_FAILURES):
+            assert await app_login(http, "forkert", via(ATTACKER)) == 401
+        assert await app_login(http, PASSWORD, via(ATTACKER)) == 429
+        assert await oauth_login(http, PASSWORD, via(ATTACKER)) == 429
+        assert await app_login(http, PASSWORD, via(OWNER)) == 303
+        assert await oauth_login(http, PASSWORD, via(OWNER)) == 303
+
+
+async def test_oauth_login_failures_lock_the_sender_out_of_both_logins(served):
+    async with served() as connect, connect() as http:
+        request_id = await start_login(http, await register(http), pkce()[1])
+        for _ in range(auth.MAX_FAILURES):
+            assert (await login(http, request_id, "forkert", via(ATTACKER))).status_code == 401
+        assert (await login(http, request_id, headers=via(ATTACKER))).status_code == 429
+        assert await app_login(http, PASSWORD, via(ATTACKER)) == 429
+
+
+async def test_ipv6_senders_are_counted_per_64_prefix(served):
+    async with served() as connect, connect() as http:
+        for host in range(1, auth.MAX_FAILURES + 1):
+            assert await app_login(http, "forkert", via(f"2001:db8:1::{host}")) == 401
+        assert await app_login(http, PASSWORD, via("2001:db8:1::ffff")) == 429
+        assert await app_login(http, PASSWORD, via("2001:db8:2::1")) == 303
+
+
+async def test_a_client_cannot_choose_its_sender(served):
+    """Proxyen skriver klientens adresse sidst. Det, der står før, kan klienten selv have sendt, og uden om
+    proxyen tæller headeren slet ikke."""
+    async with served() as connect, connect() as proxy, connect("192.0.2.9") as direct:
+        for _ in range(auth.MAX_FAILURES):
+            await app_login(proxy, "forkert", via(f"{OWNER}, {ATTACKER}"))
+        assert await app_login(proxy, PASSWORD, via(ATTACKER)) == 429
+        assert await app_login(proxy, PASSWORD, via(OWNER)) == 303
+
+        for _ in range(auth.MAX_FAILURES):
+            await app_login(direct, "forkert", via("198.51.100.8"))
+        assert await app_login(direct, PASSWORD, via("198.51.100.9")) == 429
+        assert await app_login(proxy, PASSWORD, via("198.51.100.8")) == 303
+
+
+async def test_loopback_without_a_proxy_header_shares_a_higher_limit(served):
+    async with served() as connect, connect() as http:
+        for _ in range(auth.MAX_FAILURES):
+            await app_login(http, "forkert")
+        assert await app_login(http, PASSWORD) == 303
+        for _ in range(auth.MAX_SHARED_FAILURES):
+            await app_login(http, "forkert")
+        assert await app_login(http, PASSWORD) == 429
+        assert await app_login(http, PASSWORD, via(OWNER)) == 303
 
 
 async def test_code_is_single_use_and_requires_the_pkce_verifier(oauth_settings):

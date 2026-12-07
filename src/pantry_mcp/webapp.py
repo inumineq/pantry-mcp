@@ -20,6 +20,7 @@ er desuden `HttpOnly` og `SameSite=Lax`. Siderne må ikke vises i en frame.
 
 import hashlib
 import hmac
+import math
 import sqlite3
 from collections.abc import AsyncIterator
 from datetime import date
@@ -87,6 +88,12 @@ def check_settings(settings: Settings) -> None:
         raise UnsafeConfig(
             f"PANTRY_APP_AUTH=none kræver PANTRY_HOST={LOOPBACK} bag en proxy som Tailscale Serve; "
             f"ellers er appen åben for alle, der kan nå {settings.host}."
+        )
+    if settings.app_auth == "none" and settings.public_url is not None:
+        raise UnsafeConfig(
+            f"PANTRY_APP_AUTH=none kan ikke bruges, når PANTRY_PUBLIC_URL er sat ({settings.public_url}): så er "
+            "appen åben for hele internettet. Sæt PANTRY_APP_AUTH=token (standard), og log ind på /app/login "
+            "med PANTRY_OAUTH_PASSWORD."
         )
 
 
@@ -275,9 +282,12 @@ def _number(text: str | None) -> float | None:
     if text is None or not text.strip():
         return None
     try:
-        return float(text.strip().replace(",", "."))
+        number = float(text.strip().replace(",", "."))
+        if math.isfinite(number):
+            return number
     except ValueError:
-        raise PantryError(f"'{text}' er ikke et tal.") from None
+        pass
+    raise PantryError(f"'{text}' er ikke et tal.")
 
 
 def _group_by_category(items: list[dict[str, Any]]) -> list[tuple[str, list[dict[str, Any]]]]:
@@ -319,7 +329,7 @@ async def login_password(request: Request, password: Annotated[str, Form()] = ""
     oauth = _oauth(request)
     if _open(request) or oauth is None:
         return _redirect(LOGIN)
-    check = await oauth.check_password(password)
+    check = await oauth.check_password(password, request)
     del password
     if check == "locked":
         return _page(request, "login.html", status=429, error=auth.LOCKED_MESSAGE, bare=True)

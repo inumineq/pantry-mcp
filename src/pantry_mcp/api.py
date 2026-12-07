@@ -14,7 +14,7 @@ from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import JSONResponse, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, FiniteFloat
 
 from pantry_mcp import clock
 from pantry_mcp.app import db_conn
@@ -75,14 +75,14 @@ class AddRequest(BaseModel):
 
 class ConsumeRequest(BaseModel):
     ref: str | int
-    amount: float | str
+    amount: FiniteFloat | str
     location: str | None = None
     dry_run: bool = False
 
 
 class AdjustRequest(BaseModel):
     ref: str | int
-    quantity: float
+    quantity: FiniteFloat
     location: str | None = None
     dry_run: bool = False
 
@@ -90,7 +90,7 @@ class AdjustRequest(BaseModel):
 class MoveRequest(BaseModel):
     ref: str | int
     to_location: str
-    quantity: float | None = None
+    quantity: FiniteFloat | None = None
     location: str | None = None
     dry_run: bool = False
 
@@ -98,7 +98,7 @@ class MoveRequest(BaseModel):
 class DiscardRequest(BaseModel):
     ref: str | int
     reason: str
-    amount: float | str | None = None
+    amount: FiniteFloat | str | None = None
     location: str | None = None
     dry_run: bool = False
 
@@ -143,7 +143,7 @@ class BaselineRequest(BaseModel):
     baseline_id: int | None = None
     name: str | None = None
     category: str | None = None
-    min_quantity: float | None = None
+    min_quantity: FiniteFloat | None = None
     unit: str | None = None
     preferred_store: str | None = None
     search_term: str | None = None
@@ -154,8 +154,8 @@ class BaselineRequest(BaseModel):
 class ConfirmRequest(BaseModel):
     assumption_id: int | None = None
     meal_id: int | None = None
-    actual_quantity: float | None = None
-    remaining_quantity: float | None = None
+    actual_quantity: FiniteFloat | None = None
+    remaining_quantity: FiniteFloat | None = None
     rejected: bool = False
     dry_run: bool = False
 
