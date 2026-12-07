@@ -36,7 +36,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from pantry_mcp import webapp
 from pantry_mcp.auth import PantryOAuthProvider, bearer_ok, build_oauth
-from pantry_mcp.config import Settings
+from pantry_mcp.config import MIN_SECRET_LENGTH, Settings
 from pantry_mcp.server import build_server
 
 log = logging.getLogger("pantry_mcp.app")
@@ -65,6 +65,24 @@ def check_settings(settings: Settings) -> None:
             f"kun lytte på {LOOPBACK}. Sæt PANTRY_TOKEN eller PANTRY_HOST={LOOPBACK}."
         )
     webapp.check_settings(settings)
+    if _reachable_by_others(settings):
+        if settings.token is not None and len(settings.token) < MIN_SECRET_LENGTH:
+            raise UnsafeConfig(
+                f"PANTRY_TOKEN er for kort ({len(settings.token)} tegn). Andre end denne maskine kan nå serveren, "
+                f"så brug mindst {MIN_SECRET_LENGTH} tilfældige tegn, fx fra "
+                "python3 -c 'import secrets; print(secrets.token_urlsafe(32))'."
+            )
+        if settings.oauth_password is not None and settings.oauth_password.weak:
+            raise UnsafeConfig(
+                f"PANTRY_OAUTH_PASSWORD er for kort. Andre end denne maskine kan nå serveren, så brug mindst "
+                f"{MIN_SECRET_LENGTH} tegn, fx fire tilfældige ord."
+            )
+
+
+def _reachable_by_others(settings: Settings) -> bool:
+    """Serveren lytter på mere end loopback eller har en offentlig adresse. Så skal hemmelighederne være lange."""
+    public_host = urlsplit(settings.public_url).hostname if settings.public_url else None
+    return settings.host != LOOPBACK or public_host not in (None, "localhost", LOOPBACK)
 
 
 # --- Logging -----------------------------------------------------------------------------

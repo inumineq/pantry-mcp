@@ -13,12 +13,18 @@ def _default_db() -> Path:
     return base / "pantry-mcp" / "pantry.db"
 
 
+MIN_SECRET_LENGTH = 16  # kortere token og adgangskoder afvises, når andre end maskinen selv kan nå serveren
+
+
 @dataclass(frozen=True)
 class PasswordHash:
-    """En adgangskode som scrypt-hash. Klarteksten gemmes ingen steder; `verify` sammenligner i konstant tid."""
+    """En adgangskode som scrypt-hash. Klarteksten gemmes ingen steder; `verify` sammenligner i konstant tid.
+
+    `weak` husker, om klarteksten var kortere end MIN_SECRET_LENGTH, så `check_settings` kan afvise den."""
 
     salt: bytes = field(repr=False)
     digest: bytes = field(repr=False)
+    weak: bool = field(default=False, compare=False)
 
     @staticmethod
     def _scrypt(password: str, salt: bytes) -> bytes:
@@ -27,7 +33,7 @@ class PasswordHash:
     @classmethod
     def from_plain(cls, password: str) -> "PasswordHash":
         salt = secrets.token_bytes(16)
-        return cls(salt=salt, digest=cls._scrypt(password, salt))
+        return cls(salt=salt, digest=cls._scrypt(password, salt), weak=len(password) < MIN_SECRET_LENGTH)
 
     def verify(self, password: str) -> bool:
         return hmac.compare_digest(self._scrypt(password, self.salt), self.digest)
