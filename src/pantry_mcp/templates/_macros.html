@@ -1,0 +1,31 @@
+{% macro zone_tile(z, href) %}
+<a class="zone" href="{{ href }}">
+  <span class="zone-art">{% include "art/zone-" ~ z.kind ~ ".svg" ignore missing %}</span>
+  <span class="zone-name">{{ z.name }}</span>
+  <span class="zone-count"><b class="mono" data-count="{{ z['items'] }}">{{ z['items'] }}</b> {{ 'vare' if z['items'] == 1 else 'varer' }}</span>
+</a>
+{% endmacro %}
+
+{% macro stepper(name, value="", placeholder="", required=false) %}
+<span class="stepper">
+  <button type="button" data-step="-1" aria-label="Mindre">{{ icon("minus", 20) }}</button>
+  <input class="mono" name="{{ name }}" value="{{ value }}" inputmode="decimal" autocomplete="off"
+         {% if placeholder %}placeholder="{{ placeholder }}"{% endif %} {% if required %}required{% endif %}>
+  <button type="button" data-step="1" aria-label="Mere">{{ icon("plus", 20) }}</button>
+</span>
+{% endmacro %}
+
+{% macro progress(position, total, label) %}
+<div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="{{ total }}" aria-valuenow="{{ position }}" aria-label="{{ label }}">
+  <span style="width: {{ (100 * position / total)|round(1) if total else 0 }}%"></span>
+</div>
+{% endmacro %}
+
+{% macro empty(art, title, text="") %}
+<section class="empty">
+  {% include "art/" ~ art ~ ".svg" %}
+  <p class="empty-title">{{ title }}</p>
+  {% if text %}<p class="muted">{{ text }}</p>{% endif %}
+  {{ caller() if caller }}
+</section>
+{% endmacro %}

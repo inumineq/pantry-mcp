@@ -1,14 +1,14 @@
 {% extends "base.html" %}
 {% block title %}Log ind{% endblock %}
-{% block header %}<h1>Pantry</h1>{% endblock %}
 {% block main %}
-{% if error %}<p class="card error" role="alert">{{ error }}</p>{% endif %}
-<form class="card form" method="post" action="/app/login" hx-boost="false">
-  <h2>Log ind</h2>
-  <label>Adgangskode
-    <input type="password" name="password" autocomplete="current-password" required autofocus>
-  </label>
-  <button class="button primary wide" type="submit">Log ind</button>
-</form>
+<section class="solo">
+  <h1>Log ind</h1>
+  {% if error %}<p class="banner error" role="alert">{{ error }}</p>{% endif %}
+  <form class="form" method="post" action="/app/login" hx-boost="false">
+    <label>Adgangskode
+      <input type="password" name="password" autocomplete="current-password" required autofocus>
+    </label>
+    <button class="button primary wide" type="submit">Log ind</button>
+  </form>
+</section>
 {% endblock %}
-{% block nav %}{% endblock %}

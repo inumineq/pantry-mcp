@@ -86,8 +86,7 @@ compose-filen), så eneste vej ind er gennem Tailscale. Der udgives ingen porte 
 
 **Hvorfor HTTPS betyder noget for stregkoder:** browsere giver kun en side adgang til kameraet i
 en sikker kontekst, dvs. over HTTPS eller fra `localhost`. Åbner du appen på
-`http://<ip>:8000`, kan stregkodescanneren ikke starte og skriver "Kameraet er ikke tilgængeligt
-her (kræver HTTPS)". Brug altid `https://pantry.<dit-tailnet>.ts.net`.
+`http://<ip>:8000`, kan stregkodescanneren ikke starte og skriver "Kameraet kræver HTTPS". Brug altid `https://pantry.<dit-tailnet>.ts.net`.
 
 ## Hvem kan nå Pantry (policy)
 

@@ -50,6 +50,7 @@ SOON_DAYS = 3
 HISTORY_LIMIT = 100
 DISCARD_REASONS = ("Udløbet", "Blev dårlig", "For meget")
 UNITS = ("stk", "pakke", "portion", "g", "kg", "ml", "dl", "l")
+NEW_ITEM = {"unit": "stk", "quantity": "1"}
 SRC = Source.APP
 
 PACKAGE = Path(__file__).parent
@@ -168,7 +169,7 @@ async def _denied(request: Request, exc: Exception) -> Response:
     assert isinstance(exc, _Denied)
     headers = {"WWW-Authenticate": "Bearer"} if exc.status == 401 else {}
     return _page(request, "message.html", status=exc.status, headers=headers, title=exc.title, message=exc.message,
-                 login=exc.login)
+                 login=exc.login, bare=True)
 
 
 async def _conn(request: Request) -> AsyncIterator[sqlite3.Connection]:
@@ -216,14 +217,45 @@ def freshness(item: dict[str, Any]) -> dict[str, str]:
     return {"state": "ok", "label": "Ingen dato"}
 
 
+# Ikoner: én stregtykkelse, tegnet i et 24 × 24-felt. `icon("box")` i skabelonerne.
+ICONS = {
+    "box": "M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z M4 7.5l8 4.5 8-4.5 M12 12v9",
+    "bag": "M5 8h14l-1 12H6L5 8z M9 8V6a3 3 0 0 1 6 0v2",
+    "plus": "M12 5v14 M5 12h14",
+    "minus": "M5 12h14",
+    "ask": "M4 5h16v11H11l-4 4v-4H4V5z M9 10.5l2 2 4-4",
+    "tally": "M6 5v14 M10 5v14 M14 5v14 M18 5v14 M3 16L21 8",
+    "back": "M15 5l-7 7 7 7",
+    "next": "M9 5l7 7-7 7",
+    "more": "M4.7 11.2h1.6v1.6H4.7z M11.2 11.2h1.6v1.6h-1.6z M17.7 11.2h1.6v1.6h-1.6z",
+    "close": "M6 6l12 12 M18 6L6 18",
+    "barcode": "M4 6v12 M7 6v12 M10 6v9 M13 6v12 M16 6v9 M20 6v12",
+    "torch": "M13 3L6 13h5l-1 8 7-10h-5l1-8z",
+    "check": "M5 12.5l4.5 4.5L19 7.5",
+    "clock": "M12 7v5l3 2 M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z",
+    "help": "M4 4h16v16H4V4z M12 17v-5 M12 8h.01",
+    "copy": "M9 9h11v11H9V9z M15 9V4H4v11h5",
+    "share": "M12 15V4 M8 7.5L12 4l4 3.5 M7 11H5v9h14v-9h-2",
+    "menu": "M11.2 4.7h1.6v1.6h-1.6z M11.2 11.2h1.6v1.6h-1.6z M11.2 17.7h1.6v1.6h-1.6z",
+}
+
+
+_ICON_MACRO = templates.env.from_string(
+    '{% macro icon(name, size=22) %}<svg class="ico" viewBox="0 0 24 24" width="{{ size }}" height="{{ size }}" '
+    'aria-hidden="true"><path d="{{ paths[name] }}"/></svg>{% endmacro %}',
+    globals={"paths": ICONS},
+)
+
 templates.env.filters["num"] = num
 templates.env.filters["short_date"] = short_date
-templates.env.globals.update(freshness=freshness, version=__version__, units=UNITS, discard_reasons=DISCARD_REASONS)
+templates.env.globals.update(freshness=freshness, icon=_ICON_MACRO.module.icon,
+                             version=__version__, units=UNITS, discard_reasons=DISCARD_REASONS)
 
 
 def _page(request: Request, template: str, *, status: int = 200, headers: dict[str, str] | None = None,
           **context: Any) -> HTMLResponse:
     context.setdefault("kiosk", request.query_params.get("kiosk") == "1")
+    context.setdefault("bare", False)
     resp = templates.TemplateResponse(request, template, context, status_code=status)
     resp.headers.update({**SECURITY_HEADERS, **(headers or {})})
     return resp
@@ -273,11 +305,12 @@ async def login(request: Request, token: str = "") -> Response:
         expected = _settings(request).token
         if expected is None or not hmac.compare_digest(token.encode(), expected.encode()):
             return _page(request, "message.html", status=401, title="Forkert login-link",
-                         message="Linket er forkert eller forældet. Bed om et nyt.")
+                         message="Linket er forkert eller forældet. Bed om et nyt.", bare=True)
         return await _logged_in(request)
     if _oauth(request) is not None:
-        return _page(request, "login.html")
-    return _page(request, "message.html", status=401, title="Log ind", message=_login_hint(request))
+        return _page(request, "login.html", bare=True)
+    return _page(request, "message.html", status=401, title="Log ind", message=_login_hint(request),
+                 bare=True)
 
 
 @public.post(LOGIN, dependencies=writes)
@@ -289,9 +322,9 @@ async def login_password(request: Request, password: Annotated[str, Form()] = ""
     check = await oauth.check_password(password)
     del password
     if check == "locked":
-        return _page(request, "login.html", status=429, error=auth.LOCKED_MESSAGE)
+        return _page(request, "login.html", status=429, error=auth.LOCKED_MESSAGE, bare=True)
     if check == "wrong":
-        return _page(request, "login.html", status=401, error=auth.WRONG_MESSAGE)
+        return _page(request, "login.html", status=401, error=auth.WRONG_MESSAGE, bare=True)
     return await _logged_in(request)
 
 
@@ -313,7 +346,19 @@ def overview(request: Request, conn: Conn) -> HTMLResponse:
         zones=stock.list_locations(conn),
         soon=stock.get_expiring(conn, days=SOON_DAYS),
         shortage=len(baseline.get_shopping_suggestions(conn)),
+        pending=_pending_count(conn),
     )
+
+
+def _pending_count(conn: sqlite3.Connection) -> int:
+    pending = meals.get_pending_confirmations(conn)
+    return len(pending["questions"]) + pending["remaining"]
+
+
+@router.get("/velkommen")
+def welcome(request: Request) -> HTMLResponse:
+    """Introduktionen. `boot.js` sender første besøg hertil; den kan altid åbnes igen fra oversigten."""
+    return _page(request, "welcome.html", bare=True)
 
 
 @router.get("/zone/{location_id}")
@@ -325,6 +370,20 @@ def zone(request: Request, conn: Conn, location_id: int) -> HTMLResponse:
     items = stock.list_stock(conn, location=location_id)
     return _page(request, "zone.html", zone=dict(loc), groups=_group_by_category(items),
                  zones=stock.list_locations(conn), count=len(items))
+
+
+@router.get("/vare/{item_id}")
+def item_page(request: Request, conn: Conn, item_id: int) -> HTMLResponse:
+    """Alle handlinger for én vare. Med JavaScript henter appen siden og viser den som et ark."""
+    try:
+        item = stock.stock_view(conn, item_id)
+    except PantryError as e:
+        return _page(request, "message.html", status=404, title="Ukendt vare", message=str(e))
+    if item["status"] != "active":
+        return _page(request, "message.html", status=404, title="Ikke på lager",
+                     message=f"{item['product']} er ikke længere på lager.", back=PREFIX + "/")
+    zone_id = conn.execute("SELECT location_id FROM stock_items WHERE id = ?", (item_id,)).fetchone()[0]
+    return _page(request, "item.html", item=item, zone_id=zone_id, zones=stock.list_locations(conn))
 
 
 def _item_action(request: Request, conn: sqlite3.Connection, item_id: int, action: Any) -> Response:
@@ -386,8 +445,7 @@ def item_discard(request: Request, conn: Conn, item_id: int, reason: Annotated[s
 
 @router.get("/tilfoej")
 def add_form(request: Request, conn: Conn, zone: int | None = None) -> HTMLResponse:
-    return _page(request, "add.html", zones=stock.list_locations(conn), form={"location": zone, "unit": "stk",
-                                                                              "quantity": "1"})
+    return _page(request, "add.html", zones=stock.list_locations(conn), form={**NEW_ITEM, "location": zone})
 
 
 @router.get("/produkter")
@@ -395,6 +453,23 @@ def product_options(request: Request, conn: Conn, name: str = "") -> HTMLRespons
     """Autoudfyld: `<option>`-elementer til søgefeltets datalist."""
     hits = matching.search_products(conn, name)[:8] if len(name.strip()) >= 2 else []
     return _page(request, "_product_options.html", products=hits)
+
+
+def _add_form(name: str, quantity: str, unit: str, location: str, best_before: str, category: str,
+              ean: str) -> dict[str, Any]:
+    return {"name": name, "quantity": quantity, "unit": unit, "location": _int(location), "best_before": best_before,
+            "category": category, "ean": ean}
+
+
+def _add(conn: sqlite3.Connection, form: dict[str, Any], location: str) -> dict[str, Any]:
+    """Læg formularens vare på lager. Rejser `PantryError` eller `Ambiguous`, som siden viser."""
+    amount = _number(form["quantity"])
+    if amount is None:
+        raise PantryError("Angiv en mængde.")
+    item = {"name": form["name"].strip(), "quantity": amount, "unit": form["unit"].strip() or None,
+            "location": location or None, "best_before": form["best_before"] or None,
+            "category": form["category"].strip() or None, "ean": form["ean"].strip() or None}
+    return stock.add_stock(conn, [item], source=SRC)["items"][0]
 
 
 @router.post("/tilfoej", dependencies=writes)
@@ -409,24 +484,92 @@ def add_submit(
     category: Annotated[str, Form()] = "",
     ean: Annotated[str, Form()] = "",
 ) -> HTMLResponse:
-    form = {"name": name, "quantity": quantity, "unit": unit, "location": _int(location), "best_before": best_before,
-            "category": category, "ean": ean}
+    form = _add_form(name, quantity, unit, location, best_before, category, ean)
     context: dict[str, Any] = {"zones": stock.list_locations(conn), "form": form}
     try:
-        amount = _number(quantity)
-        if amount is None:
-            raise PantryError("Angiv en mængde.")
-        item = {"name": name.strip(), "quantity": amount, "unit": unit.strip() or None, "location": location or None,
-                "best_before": best_before or None, "category": category.strip() or None,
-                "ean": ean.strip() or None}
-        added = stock.add_stock(conn, [item], source=SRC)["items"][0]
+        added = _add(conn, form, location)
     except Ambiguous as e:
         return _page(request, "add.html", **context, candidates=e.candidates,
                      error=f"'{name}' passer på flere varer. Vælg den rigtige:")
     except PantryError as e:
         return _page(request, "add.html", status=400, **context, error=str(e))
-    keep = {"location": form["location"], "unit": "stk", "quantity": "1"}
-    return _page(request, "add.html", zones=context["zones"], form=keep, added=added)
+    return _page(request, "add.html", zones=context["zones"], form={**NEW_ITEM, "location": form["location"]},
+                 added=added)
+
+
+# --- Pak en levering ud ---------------------------------------------------------------------
+# Flere varer i træk. Forløbet har ingen tilstand på serveren: id'erne på det, der er lagt på
+# plads, følger med i adressen (`varer=3,4,7`), ligesom `done` i optællingen.
+
+
+def _views(conn: sqlite3.Connection, ids: list[int]) -> list[dict[str, Any]]:
+    views = []
+    for item_id in ids:
+        try:
+            views.append(stock.stock_view(conn, item_id))
+        except PantryError:
+            continue
+    return views
+
+
+def _location_id(conn: sqlite3.Connection, item_id: int) -> int | None:
+    row = conn.execute("SELECT location_id FROM stock_items WHERE id = ?", (item_id,)).fetchone()
+    return row[0] if row else None
+
+
+def _unpack_step(request: Request, conn: sqlite3.Connection, ids: list[int], *, form: dict[str, Any] | None = None,
+                 status: int = 200, **context: Any) -> HTMLResponse:
+    last = _views(conn, ids[-1:])
+    if form is None:  # næste vare foreslås i samme zone som den forrige
+        form = {**NEW_ITEM, "location": _location_id(conn, ids[-1]) if ids else None}
+    return _page(request, "unpack.html", status=status, step="item", zones=stock.list_locations(conn), form=form,
+                 varer=",".join(map(str, ids)), count=len(ids), last=last[0] if last else None, **context)
+
+
+@router.get("/udpak")
+def unpack_start(request: Request) -> HTMLResponse:
+    return _page(request, "unpack.html", step="start")
+
+
+@router.get("/udpak/vare")
+def unpack_item(request: Request, conn: Conn, varer: str = "") -> HTMLResponse:
+    return _unpack_step(request, conn, _done(varer))
+
+
+@router.post("/udpak/vare", dependencies=writes)
+def unpack_add(
+    request: Request,
+    conn: Conn,
+    name: Annotated[str, Form()] = "",
+    quantity: Annotated[str, Form()] = "1",
+    unit: Annotated[str, Form()] = "stk",
+    location: Annotated[str, Form()] = "",
+    best_before: Annotated[str, Form()] = "",
+    category: Annotated[str, Form()] = "",
+    ean: Annotated[str, Form()] = "",
+    varer: Annotated[str, Form()] = "",
+) -> Response:
+    form = _add_form(name, quantity, unit, location, best_before, category, ean)
+    ids = _done(varer)
+    try:
+        added = _add(conn, form, location)
+    except Ambiguous as e:
+        return _unpack_step(request, conn, ids, form=form, candidates=e.candidates,
+                            error=f"'{name}' passer på flere varer. Vælg den rigtige:")
+    except PantryError as e:
+        return _unpack_step(request, conn, ids, form=form, status=400, error=str(e))
+    return _redirect(f"{PREFIX}/udpak/vare?varer={','.join(map(str, [*ids, added['id']]))}")
+
+
+@router.get("/udpak/faerdig")
+def unpack_done(request: Request, conn: Conn, varer: str = "") -> HTMLResponse:
+    """Opsummeringen: hvad der blev lagt hvor."""
+    items = _views(conn, _done(varer))
+    by_zone: dict[str, list[dict[str, Any]]] = {}
+    order = {z["name"]: n for n, z in enumerate(stock.list_locations(conn))}
+    for item in sorted(items, key=lambda i: order.get(i["location"], 0)):
+        by_zone.setdefault(item["location"], []).append(item)
+    return _page(request, "unpack.html", step="done", by_zone=by_zone, count=len(items))
 
 
 @router.get("/ean/{ean}")
@@ -567,7 +710,7 @@ EVENT_LABELS = {
     EventType.ADJUSTED: "Rettet", EventType.DISCARDED: "Kasseret",
 }
 SOURCE_LABELS = {
-    Source.MCP: "Claude", Source.APP: "Appen", Source.IMPORT: "Import", Source.SCAN: "Scanning",
+    Source.MCP: "Assistenten", Source.APP: "Appen", Source.IMPORT: "Import", Source.SCAN: "Scanning",
     Source.ASSUMPTION: "Madplan",
 }
 

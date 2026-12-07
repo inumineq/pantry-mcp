@@ -1,35 +1,35 @@
 {% extends "base.html" %}
 {% block title %}Historik{% endblock %}
-{% block header %}<a class="back" href="/app/" aria-label="Til oversigten">‹</a><h1>Historik</h1>{% endblock %}
+{% block header %}<a class="square" href="/app/" aria-label="Til lageret">{{ icon("back") }}</a><h1>Historik</h1>{% endblock %}
 {% block main %}
-<section class="card">
+<section class="block">
   <h2>Madspild pr. måned</h2>
   {% if waste %}
-  <ul class="list">
+  <ul class="rows">
     {% for w in waste %}
-    <li class="row"><span class="grow"><strong>{{ w.label|capitalize }}</strong><br><small>{{ w.products }}</small></span>
-      <span>{{ w.events }} {{ 'kassering' if w.events == 1 else 'kasseringer' }}</span></li>
+    <li><span class="row"><span class="grow"><strong>{{ w.label|capitalize }}</strong><small>{{ w.products }}</small></span>
+      <span class="mono">{{ w.events }} {{ 'kassering' if w.events == 1 else 'kasseringer' }}</span></span></li>
     {% endfor %}
   </ul>
   {% else %}
-  <p class="muted">Intet kasseret endnu.</p>
+  <p class="quiet">Intet kasseret endnu.</p>
   {% endif %}
 </section>
 
-<section class="card">
+<section class="block">
   <h2>Seneste hændelser</h2>
   {% if events %}
-  <ul class="list">
+  <ul class="rows">
     {% for e in events %}
-    <li class="row">
-      <span class="grow"><strong>{{ e.label }}</strong> {{ e.product }}{% if e.delta %} <span class="muted">({{ '+' if e.delta > 0 else '' }}{{ e.delta|num }} {{ e.unit }})</span>{% endif %}
-        <br><small>{{ e.location }} · {{ e.source_label }}{% if e.reason and e.reason != 'bekræftet' %} · {{ e.reason }}{% endif %}</small></span>
-      <small class="label">{{ e.created_at|short_date }} {{ e.created_at[11:16] }}</small>
-    </li>
+    <li><span class="row">
+      <span class="grow"><span><strong>{{ e.label }}</strong> {{ e.product }}{% if e.delta %} <span class="mono delta">{{ '+' if e.delta > 0 else '' }}{{ e.delta|num }} {{ e.unit }}</span>{% endif %}</span>
+        <small>{{ e.location }} · {{ e.source_label }}{% if e.reason and e.reason != 'bekræftet' %} · {{ e.reason }}{% endif %}</small></span>
+      <small class="mono stamp">{{ e.created_at|short_date }} {{ e.created_at[11:16] }}</small>
+    </span></li>
     {% endfor %}
   </ul>
   {% else %}
-  <p class="muted">Ingen hændelser endnu.</p>
+  <p class="quiet">Ingen hændelser endnu.</p>
   {% endif %}
 </section>
 {% endblock %}

@@ -1,10 +1,35 @@
-// Stregkodescanner til "Tilføj": BarcodeDetector, hvor browseren har den, ellers ZXing (vendoreret).
-// Kameraet kræver HTTPS eller localhost. Fundet EAN slås op via /app/ean/<ean>.
+// Stregkodescanneren. Arket (#scanner) ligger i base.html og åbnes af en knap med [data-scan-start].
+//
+// Motor: browserens BarcodeDetector, hvor den findes og kan læse EAN/UPC (Chrome på Android), ellers
+// den medfølgende ZXing (iOS Safari, Firefox, desktop). `?scanner=zxing` i adressen tvinger ZXing.
+// Kameraet startes her i begge tilfælde, så lys, zoom og oprydning er ens.
+// En aflæst kode slås op på /app/ean/<kode> og udfylder formularen med [data-scan-form].
 "use strict";
 
 (() => {
   const FORMATS = ["ean_13", "ean_8", "upc_a", "upc_e"];
-  let stopCurrent = null;
+  const EAN = /^(\d{8}|\d{12,14})$/;
+  const SCAN_EVERY_MS = 120;
+  const HELD_MS = 650; // så længe står den låste ramme, før arket lukker
+
+  const ERRORS = {
+    insecure: ["Kameraet kræver HTTPS",
+      "Browseren giver kun adgang til kameraet på en sikker adresse. Åbn appen på en https-adresse, fx gennem Tailscale. Indtil da kan du skrive nummeret under stregkoden."],
+    denied: ["Kameraet er blokeret",
+      "Giv siden lov til at bruge kameraet i browserens indstillinger, og prøv igen. Du kan også skrive nummeret under stregkoden."],
+    missing: ["Intet kamera fundet", "Enheden har ikke et kamera, appen kan bruge. Skriv nummeret under stregkoden i stedet."],
+    busy: ["Kameraet er optaget", "En anden app bruger kameraet. Luk den, og prøv igen."],
+    failed: ["Kameraet kunne ikke starte", "Prøv igen, eller skriv nummeret under stregkoden."],
+  };
+
+  let session = null; // { stream, track, caps, running } mens kameraet kører
+  let noAuto = false;
+
+  const $ = (selector, root = document) => root.querySelector(selector);
+  const dialog = () => document.getElementById("scanner");
+  const buzz = (pattern) => window.Pantry?.buzz(pattern);
+
+  // --- Motorer -----------------------------------------------------------------------------------
 
   function loadZXing() {
     if (window.ZXing) return Promise.resolve(window.ZXing);
@@ -17,111 +42,324 @@
     });
   }
 
-  async function nativeDetector() {
+  async function nativeEngine() {
+    if (new URLSearchParams(location.search).get("scanner") === "zxing") return null;
     if (!("BarcodeDetector" in window)) return null;
-    const supported = await window.BarcodeDetector.getSupportedFormats();
-    const formats = FORMATS.filter((f) => supported.includes(f));
-    return formats.length ? new window.BarcodeDetector({ formats }) : null;
+    try {
+      const supported = await window.BarcodeDetector.getSupportedFormats();
+      const formats = FORMATS.filter((f) => supported.includes(f));
+      if (!formats.length) return null;
+      const detector = new window.BarcodeDetector({ formats });
+      return {
+        name: "native",
+        async read(video) {
+          const codes = await detector.detect(video);
+          return codes.length ? codes[0].rawValue : null;
+        },
+      };
+    } catch {
+      return null;
+    }
   }
 
-  async function scanNative(detector, video, onCode) {
-    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
-    video.srcObject = stream;
-    await video.play();
-    let running = true;
-    const stop = () => { running = false; stream.getTracks().forEach((t) => t.stop()); };
-    const tick = async () => {
-      if (!running) return;
-      try {
-        const codes = await detector.detect(video);
-        if (codes.length) {
-          stop();
-          return onCode(codes[0].rawValue);
-        }
-      } catch { /* næste billede */ }
-      requestAnimationFrame(tick);
-    };
-    requestAnimationFrame(tick);
-    return stop;
-  }
-
-  async function scanZXing(video, onCode) {
+  async function zxingEngine() {
     const ZXing = await loadZXing();
-    const reader = new ZXing.BrowserMultiFormatReader();
-    await reader.decodeFromConstraints({ video: { facingMode: "environment" } }, video, (result) => {
-      if (result) onCode(result.getText());
-    });
-    return () => reader.reset();
+    const reader = new ZXing.MultiFormatReader();
+    const hints = new Map();
+    hints.set(ZXing.DecodeHintType.POSSIBLE_FORMATS,
+      [ZXing.BarcodeFormat.EAN_13, ZXing.BarcodeFormat.EAN_8, ZXing.BarcodeFormat.UPC_A, ZXing.BarcodeFormat.UPC_E]);
+    hints.set(ZXing.DecodeHintType.TRY_HARDER, true);
+    reader.setHints(hints);
+    const canvas = document.createElement("canvas");
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    let turn = 0;
+    return {
+      name: "zxing",
+      async read(video) {
+        const vw = video.videoWidth;
+        const vh = video.videoHeight;
+        if (!vw || !vh) return null;
+        // Den midterste del af billedet, højst 960 px bred. Hver tredje gang drejet 90°, så en
+        // stregkode, der holdes på højkant, også læses.
+        const sw = vw;
+        const sh = Math.round(vh * 0.6);
+        const scale = Math.min(1, 960 / sw);
+        const w = Math.round(sw * scale);
+        const h = Math.round(sh * scale);
+        const rotated = turn++ % 3 === 2;
+        canvas.width = rotated ? h : w;
+        canvas.height = rotated ? w : h;
+        ctx.save();
+        if (rotated) {
+          ctx.translate(h, 0);
+          ctx.rotate(Math.PI / 2);
+        }
+        ctx.drawImage(video, 0, Math.round((vh - sh) / 2), sw, sh, 0, 0, w, h);
+        ctx.restore();
+        try {
+          const bitmap = new ZXing.BinaryBitmap(new ZXing.HybridBinarizer(new ZXing.HTMLCanvasElementLuminanceSource(canvas)));
+          return reader.decodeWithState(bitmap).getText();
+        } catch {
+          return null; // ingen stregkode i dette billede
+        } finally {
+          reader.reset();
+        }
+      },
+    };
   }
 
-  async function lookup(form, ean, status) {
+  // --- Kamera ------------------------------------------------------------------------------------
+
+  /** Starter bagkameraet. Strømmen hæftes på `mine` med det samme, så `stop()` kan slukke den,
+   *  også hvis arket lukkes, før videoen er kommet i gang. */
+  async function openCamera(video, mine) {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+    });
+    if (session !== mine) { // lukket, mens browseren spurgte om lov
+      stream.getTracks().forEach((track) => track.stop());
+      throw new DOMException("Scanneren blev lukket", "AbortError");
+    }
+    mine.stream = stream;
+    video.srcObject = stream;
+    video.setAttribute("playsinline", "");
+    video.muted = true;
+    await video.play();
+    const track = stream.getVideoTracks()[0];
+    const caps = track.getCapabilities?.() || {};
+    if (caps.focusMode?.includes("continuous")) {
+      track.applyConstraints({ advanced: [{ focusMode: "continuous" }] }).catch(() => {});
+    }
+    return { track, caps };
+  }
+
+  function stop() {
+    if (!session) return;
+    session.running = false;
+    session.stream?.getTracks().forEach((track) => track.stop());
+    const video = $("[data-scan-video]", dialog());
+    if (video) video.srcObject = null;
+    session = null;
+  }
+
+  function beep() {
+    try {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      const ctx = new Ctx();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.frequency.value = 1320;
+      gain.gain.setValueAtTime(0.08, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.12);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.12);
+      osc.onended = () => ctx.close();
+    } catch { /* ingen lyd her */ }
+  }
+
+  // --- Arket ---------------------------------------------------------------------------------------
+
+  function showError(kind) {
+    const box = dialog();
+    const [title, text] = ERRORS[kind];
+    $("[data-scan-view]", box).hidden = true;
+    $("[data-scan-error]", box).hidden = false;
+    $("[data-scan-error-title]", box).textContent = title;
+    $("[data-scan-error-text]", box).textContent = text;
+    $("[data-scan-retry]", box).hidden = kind === "insecure" || kind === "missing";
+    $("[data-scan-status]", box).textContent = "";
+    box.dataset.scanState = `error:${kind}`;
+    if (kind === "insecure" || kind === "missing") $('[data-scan-manual] input', box).focus();
+  }
+
+  function errorKind(error) {
+    if (error.name === "NotAllowedError" || error.name === "SecurityError") return "denied";
+    if (error.name === "NotFoundError" || error.name === "OverconstrainedError") return "missing";
+    if (error.name === "NotReadableError" || error.name === "AbortError") return "busy";
+    return "failed";
+  }
+
+  async function start() {
+    const box = dialog();
+    const view = $("[data-scan-view]", box);
+    const video = $("[data-scan-video]", box);
+    const status = $("[data-scan-status]", box);
+    stop();
+    view.hidden = false;
+    view.classList.remove("locked");
+    $("[data-scan-error]", box).hidden = true;
+    $("[data-scan-code]", box).hidden = true;
+    $("[data-scan-torch]", box).hidden = true;
+    $("[data-scan-zoom]", box).hidden = true;
+    box.dataset.scanState = "starting";
+
+    if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) return showError("insecure");
+    status.textContent = "Starter kameraet …";
+    const mine = { running: true };
+    session = mine;
+    try {
+      const [camera, engine] = await Promise.all([openCamera(video, mine), nativeEngine().then((e) => e || zxingEngine())]);
+      if (session !== mine) return; // arket blev lukket, mens kameraet startede
+      Object.assign(mine, camera);
+      document.documentElement.dataset.scanEngine = engine.name;
+      box.dataset.scanState = "scanning";
+      status.textContent = "Hold stregkoden inden for rammen.";
+      const torch = $("[data-scan-torch]", box);
+      torch.hidden = !camera.caps.torch;
+      torch.setAttribute("aria-pressed", "false");
+      const zoom = $("[data-scan-zoom]", box);
+      zoom.hidden = !(camera.caps.zoom && camera.caps.zoom.max >= 2);
+      zoom.setAttribute("aria-pressed", "false");
+      loop(mine, engine, video);
+    } catch (error) {
+      if (session !== mine) return;
+      stop();
+      noAuto = true; // "Pak ud" skal ikke åbne et kamera, der ikke virker, ved hver vare
+      if (box.open) showError(error.message?.includes("ZXing") ? "failed" : errorKind(error));
+    }
+  }
+
+  async function loop(mine, engine, video) {
+    while (mine.running) {
+      let code = null;
+      try { code = await engine.read(video); } catch { /* næste billede */ }
+      if (!mine.running) return;
+      if (code && EAN.test(code)) return found(code);
+      await new Promise((resolve) => setTimeout(resolve, SCAN_EVERY_MS));
+    }
+  }
+
+  function found(code) {
+    const box = dialog();
+    const out = $("[data-scan-code]", box);
+    $("[data-scan-view]", box).classList.add("locked");
+    out.textContent = code;
+    out.hidden = false;
+    box.dataset.scanState = "found";
+    buzz([20, 40, 20]);
+    beep();
+    if (session) session.running = false;
+    const lookedUp = lookup(code);
+    setTimeout(async () => {
+      stop();
+      await lookedUp;
+      if (box.open) box.close();
+    }, window.Pantry?.reduced() ? 250 : HELD_MS);
+  }
+
+  // --- Opslag og formular ------------------------------------------------------------------------
+
+  async function lookup(ean) {
+    const form = $("[data-scan-form]");
+    if (!form) return;
+    const button = $("[data-scan-start]", form);
+    const result = $("[data-scan-result]", form);
+    const say = (text, ok) => {
+      result.textContent = text;
+      button.classList.toggle("found", ok);
+      $("[data-scan-status]", dialog()).textContent = text;
+    };
     form.elements.ean.value = ean;
-    status.textContent = `Stregkode ${ean}. Slår op …`;
+    $("[data-ean-text]", form).textContent = ean;
+    $("[data-ean-chip]", form).hidden = false;
+    say("Slår varen op …", false);
+    let data;
     try {
       const resp = await fetch(`/app/ean/${encodeURIComponent(ean)}`, { credentials: "same-origin" });
-      const data = await resp.json();
-      if (!data.found) {
-        status.textContent = `Stregkode ${ean} er ukendt. Skriv navnet; næste gang genkendes den.`;
-        form.elements.name.focus();
-        return;
-      }
-      form.elements.name.value = data.name;
-      if (data.category && !form.elements.category.value) form.elements.category.value = data.category;
-      if (data.unit && data.source === "local") form.elements.unit.value = data.unit;
-      const zone = form.querySelector(`input[name="location"][value="${data.location_id}"]`);
-      if (zone) zone.checked = true;
-      const extra = [data.brand, data.quantity].filter(Boolean).join(", ");
-      status.textContent = `Fundet: ${data.name}${extra ? ` (${extra})` : ""}.`;
+      data = await resp.json();
     } catch {
-      status.textContent = "Opslaget fejlede. Skriv navnet selv.";
+      say("Opslaget fejlede. Skriv navnet selv.", false);
+      return;
+    } finally {
+      document.dispatchEvent(new CustomEvent("pantry:scan", { detail: { ean } }));
     }
+    if (!data.found) {
+      say("Ukendt stregkode. Skriv navnet, så genkendes den næste gang.", false);
+      form.elements.name.value = "";
+      form.elements.name.focus();
+      return;
+    }
+    form.elements.name.value = data.name;
+    if (data.category) {
+      form.elements.category.value = data.category;
+      form.querySelector("details").open = true;
+    }
+    if (data.unit && data.source === "local") form.elements.unit.value = data.unit;
+    const zone = form.querySelector(`input[name="location"][value="${data.location_id}"]`);
+    if (zone) zone.checked = true;
+    const extra = [data.brand, data.quantity].filter(Boolean).join(", ");
+    say(`Fundet: ${data.name}${extra ? ` (${extra})` : ""}`, true);
+    form.elements.quantity.focus({ preventScroll: true });
+    form.elements.quantity.select?.();
+  }
+
+  // --- Hændelser ---------------------------------------------------------------------------------
+
+  function open() {
+    const box = dialog();
+    if (!box) return;
+    if (!box.open) box.showModal();
+    start();
   }
 
   document.addEventListener("click", async (event) => {
-    const button = event.target.closest("[data-scan-start]");
-    if (!button) return;
-    const box = button.closest("[data-scanner]");
-    const form = button.closest("form");
-    const video = box.querySelector("[data-scan-video]");
-    const status = box.querySelector("[data-scan-status]");
+    if (event.target.closest("[data-scan-start]")) return open();
+    if (event.target.closest("[data-scan-close]")) return dialog().close();
+    if (event.target.closest("[data-scan-retry]")) return start();
 
-    if (stopCurrent) {
-      stopCurrent();
-      stopCurrent = null;
-      video.hidden = true;
-      button.textContent = "Scan stregkode";
-      return;
+    const torch = event.target.closest("[data-scan-torch]");
+    if (torch && session?.track) {
+      const on = torch.getAttribute("aria-pressed") !== "true";
+      try {
+        await session.track.applyConstraints({ advanced: [{ torch: on }] });
+        torch.setAttribute("aria-pressed", String(on));
+      } catch { torch.hidden = true; }
     }
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      status.textContent = "Kameraet er ikke tilgængeligt her (kræver HTTPS).";
-      return;
-    }
-    video.hidden = false;
-    button.textContent = "Stop scanning";
-    status.textContent = "Hold stregkoden foran kameraet.";
-    let found = false;
-    const onCode = (code) => {
-      if (found) return;
-      found = true;
-      if (stopCurrent) stopCurrent();
-      stopCurrent = null;
-      video.hidden = true;
-      button.textContent = "Scan igen";
-      lookup(form, code, status);
-    };
-    try {
-      const detector = await nativeDetector();
-      stopCurrent = detector ? await scanNative(detector, video, onCode) : await scanZXing(video, onCode);
-    } catch {
-      video.hidden = true;
-      button.textContent = "Scan stregkode";
-      status.textContent = "Kameraet kunne ikke startes. Giv adgang til kameraet, eller skriv navnet.";
+    const zoom = event.target.closest("[data-scan-zoom]");
+    if (zoom && session?.track) {
+      const on = zoom.getAttribute("aria-pressed") !== "true";
+      try {
+        await session.track.applyConstraints({ advanced: [{ zoom: on ? 2 : Math.max(1, session.caps.zoom.min) }] });
+        zoom.setAttribute("aria-pressed", String(on));
+      } catch { zoom.hidden = true; }
     }
   });
 
-  // Stop kameraet, når HTMX skifter side.
-  document.addEventListener("htmx:beforeSwap", () => {
-    if (stopCurrent) stopCurrent();
-    stopCurrent = null;
+  document.addEventListener("submit", (event) => {
+    const form = event.target.closest("[data-scan-manual]");
+    if (!form) return;
+    event.preventDefault();
+    const hint = $("[data-scan-manual-hint]", dialog());
+    const ean = form.elements.ean.value.replace(/\s+/g, "");
+    if (!EAN.test(ean)) {
+      hint.textContent = "Nummeret skal være på 8, 12 eller 13 cifre.";
+      hint.classList.add("bad");
+      form.elements.ean.focus();
+      return;
+    }
+    hint.classList.remove("bad");
+    form.reset();
+    stop();
+    lookup(ean).then(() => dialog().close());
   });
+
+  // Kameraet slukkes, når arket lukkes, siden skjules eller HTMX skifter side.
+  document.addEventListener("close", (event) => { if (event.target.id === "scanner") stop(); }, true);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden" && session) {
+      stop();
+      if (dialog()?.open) dialog().close();
+    }
+  });
+  addEventListener("pagehide", stop);
+  document.addEventListener("htmx:beforeSwap", stop);
+
+  // "Pak ud" åbner scanneren af sig selv ved hver ny vare.
+  function auto() {
+    if (!noAuto && $("[data-scan-auto] [data-scan-start]") && window.isSecureContext && navigator.mediaDevices?.getUserMedia) open();
+  }
+  document.addEventListener("DOMContentLoaded", auto);
+  document.addEventListener("htmx:afterSettle", (event) => { if (event.target === document.body) auto(); });
 })();

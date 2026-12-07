@@ -2,25 +2,46 @@
 
 Pantry-appen er en webapp, som din egen Pantry-server leverer. Den åbner i telefonens browser og
 kan lægges på hjemmeskærmen som en app. Du skal ikke bruge App Store eller Google Play. Med appen
-registrerer, scanner og tæller du varer uden at åbne Claude. Appen og Claude læser og skriver de
-samme data.
+registrerer, scanner og tæller du varer uden at åbne jeres AI-assistent. Appen og assistenten læser
+og skriver de samme data.
 
 Adressen er `/app/` på din server, fx `https://pantry.<dit-tailnet>.ts.net/app/`. `/` sender
 videre til `/app/`.
 
 ## Hvad appen kan
 
+Menuen nederst har fem punkter: Lager, Indkøb, Tilføj, Bekræft og Optæl.
+
 | Side | Indhold |
 | --- | --- |
-| Oversigt | Varer, der snart udløber, antal varer pr. zone, hvor mange varer der er under baseline, og et link til historikken. |
-| Zone | Varerne i en zone, grupperet efter kategori, med farve for holdbarhed. Pr. vare: brugt, halvt, flyt til anden zone og kassér med årsag. |
+| Lager | Varer, der snart skal bruges, antal varer pr. zone og genveje til resten: Pak en levering ud, historikken og introduktionen. |
+| Zone | Varerne i en zone, grupperet efter kategori, med farve for holdbarhed. Hver vare har knapperne Brugt og Halvt. Knappen med de tre prikker åbner et ark, hvor du også kan flytte varen til en anden zone eller kassere den med årsag. |
 | Tilføj | Ny vare med mængde, enhed, zone, holdbarhed og kategori. Navnefeltet foreslår kendte varer. Scanner stregkoder. |
-| Indkøb | Varer under baseline med manglende mængde. Kryds af, og kopiér listen. |
+| Pak en levering ud | Flere varer i træk. Scan eller skriv en vare, tjek mængde og zone, og tryk Næste vare. Til sidst viser appen, hvad der blev lagt i hver zone. |
+| Indkøb | Varer under baseline med manglende mængde. Kryds af, mens du handler. Krydserne huskes på telefonen. Listen kan kopieres. |
 | Bekræft | Madplanens åbne spørgsmål: blev retten lavet, og hvor meget blev der brugt? |
 | Optæl | Gå en zone igennem vare for vare: stadig der, væk eller ny mængde. |
-| Historik | De seneste 100 hændelser med kilde (Claude, appen, import, madplan) og kasserede varer pr. måned. |
+| Historik | De seneste 100 hændelser med kilde (assistenten, appen, import, madplan) og kasserede varer pr. måned. |
 
 Alt, du gør i appen, står i historikken med appen som kilde.
+
+### Fortryd
+
+Når du trykker Brugt, Halvt, flytter eller kasserer en vare, viser appen ændringen med det samme
+og en besked med knappen **Fortryd** i fem sekunder. Først derefter sendes ændringen til serveren.
+Skifter du side eller lukker appen inden da, sendes den med det samme. Trykker du Fortryd, er der
+intet sket, og historikken får ingen linje.
+
+I en zone kan du også stryge en vare mod venstre for at markere den som brugt.
+
+Uden JavaScript virker knapperne stadig, men uden fortrydelse.
+
+### Introduktion
+
+Første gang appen åbnes på en enhed, viser den fire korte sider: hvad Pantry er, hvordan zonerne
+virker, hvordan appen lægges på hjemmeskærmen, og at scanneren bruger kameraet. **Spring over**
+står øverst på alle fire. Appen husker på enheden, at introduktionen er set. Du finder den igen
+under **Sådan bruger du appen** på siden Lager eller på `/app/velkommen`.
 
 ## Adgang
 
@@ -101,10 +122,14 @@ internettet.
 
 Åbn appen i telefonens browser (log ind først, hvis du bruger `token`), og:
 
-- iPhone (Safari): Del → Føj til hjemmeskærm.
-- Android (Chrome): menuen → Føj til startskærm (eller Installer app).
+- iPhone og iPad (Safari): tryk på Del, og vælg Føj til hjemmeskærm.
+- Android (Chrome): åbn menuen, og vælg Føj til startskærm eller Installér app. Tilbyder Chrome
+  selv at installere appen, viser introduktionen også knappen **Installér nu**.
 
-Appen åbner derefter på `/app/` uden adresselinje.
+Appen åbner derefter på `/app/` uden adresselinje, i lyst eller mørkt udseende efter telefonens
+indstilling. Holder du fingeren på ikonet, er der på Android genveje til Tilføj vare, Pak en levering ud og Indkøb.
+
+Appen virker kun, mens telefonen kan nå serveren. Den gemmer ikke lageret på telefonen.
 
 Beder appen på hjemmeskærmen om login, selvom browseren er logget ind, har den sine egne cookies.
 Det kan ske på iPhone. Brug så et bogmærke i browseren i stedet, eller `PANTRY_APP_AUTH=none` på dit
@@ -118,15 +143,27 @@ Til en skærm eller tablet på væggen i køkkenet:
 https://pantry.<dit-tailnet>.ts.net/app/?kiosk=1
 ```
 
-`?kiosk=1` skjuler menuen nederst og gør teksten større. På oversigten genindlæses siden hvert
-5. minut. Parameteren gælder kun for den side, den står på: trykker du dig videre til en zone,
+`?kiosk=1` skjuler menuen nederst og gør teksten større. På siden Lager genindlæses siden hvert
+5. minut. Kiosk-visningen viser aldrig introduktionen. Parameteren gælder kun for den side, den står på: trykker du dig videre til en zone,
 vises den almindelige visning. Med `token` skal enheden være logget ind først.
 
 ## Stregkodescanner
 
-På siden Tilføj: tryk **Scan stregkode**, og hold stregkoden foran kameraet. Scanneren læser
-EAN-13, EAN-8, UPC-A og UPC-E. Den bruger browserens indbyggede stregkodelæser, hvor den findes,
-og ellers et medfølgende bibliotek (ZXing).
+På siden Tilføj: tryk **Scan stregkode**, og hold stregkoden inden for rammen. I Pak en levering
+ud åbner scanneren af sig selv ved hver vare. Scanneren læser EAN-13, EAN-8, UPC-A og UPC-E, også
+når stregkoden står på højkant. Når koden er læst, bliver rammen grøn, telefonen vibrerer og
+bipper, og scanneren lukker.
+
+Scanneren bruger browserens indbyggede stregkodelæser (`BarcodeDetector`), hvor den findes. Det
+gør den i Chrome på Android. Ellers bruger den et medfølgende bibliotek (ZXing), fx i Safari på
+iPhone. Vil du tvinge biblioteket, så tilføj `?scanner=zxing` til adressen, fx
+`/app/tilfoej?scanner=zxing`. Det er nyttigt, hvis den indbyggede læser driller på en bestemt
+telefon.
+
+Kan kameraet det, viser scanneren knapperne **Lys** (lommelygte) og **2×** (zoom). På mange
+telefoner findes de ikke, især på iPhone.
+
+Under kamerabilledet kan du altid skrive nummeret under stregkoden i hånden.
 
 En fundet stregkode slås op:
 
@@ -136,9 +173,19 @@ En fundet stregkode slås op:
 Navn, kategori og en foreslået zone udfyldes. Er stregkoden ukendt, skriver du navnet selv. Næste
 gang genkendes den.
 
-Kameraet kræver HTTPS (eller `localhost`) og din tilladelse i browseren. På `http://`-adresser
-skriver appen "Kameraet er ikke tilgængeligt her (kræver HTTPS)". Med Tailscale og `serve.json` har
-du HTTPS ([tailscale.md](tailscale.md#https-med-servejson)).
+Kameraet kræver HTTPS (eller `localhost`) og din tilladelse i browseren. Går det galt, skriver
+scanneren hvorfor:
+
+| Besked | Årsag og løsning |
+| --- | --- |
+| Kameraet kræver HTTPS | Appen er åbnet på en `http://`-adresse. Med Tailscale og `serve.json` har du HTTPS ([tailscale.md](tailscale.md#https-med-servejson)). |
+| Kameraet er blokeret | Du har sagt nej til kameraet. Giv lov i browserens indstillinger for siden, og tryk Prøv igen. |
+| Intet kamera fundet | Enheden har ikke et kamera, browseren kan bruge. |
+| Kameraet er optaget | En anden app bruger kameraet. Luk den, og tryk Prøv igen. |
+| Kameraet kunne ikke starte | Alt andet. Tryk Prøv igen, eller skriv nummeret. |
+
+Kameraet slukkes, når scanneren lukkes, når du skifter side, og når appen går i baggrunden.
+Billederne forlader ikke telefonen.
 
 ## Fejlfinding
 
