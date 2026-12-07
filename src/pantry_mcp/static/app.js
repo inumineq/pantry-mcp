@@ -4,7 +4,7 @@
 "use strict";
 
 (() => {
-  const UNDO_MS = 5000;
+  const UNDO_MS = 8000;
   const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
   const buzz = (pattern) => { try { navigator.vibrate?.(pattern); } catch { /* ingen haptik her */ } };
   const fmt = (n) => String(Math.round(n * 1000) / 1000).replace(".", ",");

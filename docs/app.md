@@ -28,7 +28,7 @@ Alt, du gør i appen, står i historikken med appen som kilde.
 ### Fortryd
 
 Når du trykker Brugt, Halvt, flytter eller kasserer en vare, viser appen ændringen med det samme
-og en besked med knappen **Fortryd** i fem sekunder. Først derefter sendes ændringen til serveren.
+og en besked med knappen **Fortryd** i otte sekunder. Først derefter sendes ændringen til serveren.
 Skifter du side eller lukker appen inden da, sendes den med det samme. Trykker du Fortryd, er der
 intet sket, og historikken får ingen linje.
 

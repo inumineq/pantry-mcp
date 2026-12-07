@@ -371,7 +371,7 @@ dialog.sheet.scanner { padding-top: 16px; }
 .toast span { flex: 1; min-width: 0; padding: 8px 0; }
 .toast button { background: none; color: var(--butter); border: 0; border-left: 1px solid color-mix(in oklab, var(--paper) 30%, transparent);
                 min-height: 52px; padding: 0 18px; font-weight: 600; }
-@media (prefers-color-scheme: dark) { .toast button { color: #8A6A10; } }
+@media (prefers-color-scheme: dark) { .toast button { color: #765A0C; } }
 .toast::after { content: ""; position: absolute; left: 0; bottom: 0; height: 3px; width: 100%; background: var(--butter);
                 transform-origin: left; animation: toast-life var(--life, 5s) linear forwards; }
 .toast.plain::after { content: none; }
