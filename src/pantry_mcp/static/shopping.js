@@ -16,7 +16,6 @@
   let syncing;
   let repeat = false;
   let timer;
-  let pending;
   let stocking = false;
 
   function read(key, fallback) {
@@ -124,7 +123,7 @@
     bar.setAttribute("aria-valuenow", checked);
     bar.firstElementChild.style.width = `${lines.length ? 100 * checked / lines.length : 0}%`;
     root.querySelector("[data-stock]").disabled = !checked || offline || stocking ||
-      Boolean(pending) || read(queueKey, queue).length !== 0;
+      read(queueKey, queue).length !== 0;
     root.querySelector("[data-stock-label]").textContent =
       checked ? `Læg ${checked} på lager` : "Læg de afkrydsede på lager";
     root.querySelector("[data-offline]").hidden = !offline;
@@ -229,10 +228,6 @@
     }
   }
 
-  function finish() {
-    pending?.finish();
-  }
-
   function schedule() {
     clearInterval(timer);
     if (document.hidden) return;
@@ -287,11 +282,7 @@
     }
     if (button.matches("[data-stock]")) {
       const keys = displayed().filter(line => line.checked).map(line => line.key);
-      pending = toast(`Lægger ${keys.length} på lager`, {
-        undo: () => { pending = null; render(); },
-        done: () => { pending = null; void stock(keys); },
-      });
-      render();
+      void stock(keys);
     }
     if (button.matches("[data-copy]")) {
       const area = root.querySelector("[data-copy-text]");
@@ -308,9 +299,7 @@
 
   document.addEventListener("DOMContentLoaded", init);
   document.addEventListener("htmx:afterSettle", event => { if (event.target === document.body) init(); });
-  document.addEventListener("htmx:confirm", finish);
-  document.addEventListener("visibilitychange", () => { if (document.hidden) finish(); schedule(); });
-  addEventListener("pagehide", finish);
+  document.addEventListener("visibilitychange", schedule);
   addEventListener("online", schedule);
   addEventListener("offline", () => { offline = true; render(); });
   addEventListener("storage", event => {
