@@ -1,7 +1,9 @@
 # Udgivelse ved et tag som v0.2.0:
 #   1. Tests, og tagget skal svare til __version__ i src/pantry_mcp/__init__.py.
-#   2. Wheel og sdist bygges og udgives på PyPI med Trusted Publishing (ingen token-secret).
-#   3. Docker-image til ghcr.io/<ejer>/pantry-mcp for linux/amd64 og linux/arm64.
+#   2. Docker-image til ghcr.io/<ejer>/pantry-mcp for linux/amd64 og linux/arm64.
+#   3. Wheel og sdist bygges og udgives på PyPI med Trusted Publishing (ingen token-secret).
+#      PyPI kommer efter Docker, fordi en version kun kan udgives én gang på PyPI. Et image kan
+#      bygges og udgives igen.
 #   4. GitHub release med wheel og sdist vedhæftet.
 #
 # Engangsopsætning på PyPI: tilføj en "trusted publisher" for projektet pantry-mcp med
@@ -36,7 +38,7 @@ jobs:
           path: dist/
 
   pypi:
-    needs: build
+    needs: [build, docker]
     runs-on: ubuntu-latest
     environment:
       name: pypi
