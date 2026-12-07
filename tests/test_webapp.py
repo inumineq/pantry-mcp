@@ -226,6 +226,21 @@ def test_csrf_accepts_same_host_referer_and_forwarded_host(client):
     assert client.post(f"/app/vare/{item_id}/halvt", headers=proxied).status_code == 200
 
 
+@pytest.mark.parametrize(("origin", "host", "status"), [
+    ("https://pantry.example.com", "pantry.example.com:443", 200),
+    ("http://pantry.example.com", "pantry.example.com:80", 200),
+    ("https://pantry.example.com:443", "pantry.example.com", 200),
+    ("https://PANTRY.example.com", "pantry.example.com", 200),
+    ("https://pantry.example.com", "pantry.example.com:8443", 403),
+    ("http://pantry.example.com", "pantry.example.com:443", 403),
+])
+def test_csrf_treats_a_default_port_like_no_port(client, origin, host, status):
+    """En proxy på 443, der sender `Host: vært:443`, må ikke få alle POST afvist."""
+    item_id = fill(conn_of(client))["Bolognese"]["id"]
+    resp = client.post(f"/app/vare/{item_id}/halvt", headers={**AUTH, "Origin": origin, "Host": host})
+    assert resp.status_code == status
+
+
 # --- adgang -----------------------------------------------------------------------------------
 #
 # Matricen: kun token, kun OAuth, begge, `none` og ingen af dem (kun localhost).
