@@ -12,7 +12,7 @@ Vælg adgangsvej efter, hvem der skal nå serveren: lokalt for én computer, Tai
 og andre enheder på husstandens tailnet, eller offentlig HTTPS hvis claude.ai skal forbinde.
 Tailnettet begrænser, hvem der kan nå serveren; med offentlig HTTPS er serveren synlig fra
 internettet og skal beskyttes med login. Funnel er kun én valgfri HTTPS-mulighed. Se
-[selvhosting](self-hosting.md) for valg og opsætning.
+[self-hosting.md](self-hosting.md) for valg og opsætning.
 
 ## Hvad appen kan
 

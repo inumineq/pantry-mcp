@@ -16,13 +16,12 @@ skabe og lager. Claude, Pantry-appen og andre MCP-servere læser og skriver de s
 ## Installation
 
 Pantry er et program, du selv installerer og kører. Der er ingen fælles tjeneste og ingen konto.
-Vælg den vej, der passer dig. Ingen af dem er påkrævet, og de kan kombineres.
-
-Start med den adgang, husstanden har brug for:
+Start med den adgang, husstanden har brug for. Ingen af vejene er påkrævet, og de kan
+kombineres:
 
 | Vej | Adgang | Privatlivsgrænse | Vejledning |
 | --- | --- | --- | --- |
-| Kun lokalt | Claude Code/Desktop på samme computer; stdio eller lokal server | Ingen offentlig eller delt Pantry-server; databasen ligger lokalt. Klientens AI-tjeneste kan stadig modtage samtaledata. | [self-hosting.md](docs/self-hosting.md) |
+| Kun lokalt | Claude Code/Desktop på samme computer; stdio eller lokal server på en maskine, der er tændt, når du bruger Pantry | Ingen offentlig eller delt Pantry-server; databasen ligger lokalt. Klientens AI-tjeneste kan stadig modtage samtaledata. | [self-hosting.md](docs/self-hosting.md) |
 | Telefoner på tailnet | Pantry-appen og Claude Code/Desktop fra enheder på dit Tailscale-tailnet | Ingen åbne internetporte; kun tailnet-enheder kan nå serveren. | [tailscale.md](docs/tailscale.md) |
 | claude.ai | Connector på web og i mobilappen | Serveren er offentligt tilgængelig over HTTPS med login; Pantry-indhold sendes gennem Anthropics servere. | [claude-ai.md](docs/claude-ai.md) |
 

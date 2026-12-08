@@ -9,7 +9,7 @@ Vælg først, hvem der skal kunne nå Pantry. Alle veje bruger din egen database
 | Vej | Adgang | Privatlivsgrænse |
 | --- | --- | --- |
 | [A. Lokalt over stdio](#a-lokalt-over-stdio) | Claude Desktop/Code på samme computer | Ingen netværksadgang; data bliver på computeren. |
-| [B. Docker Compose](#b-docker-compose-på-en-hjemmeserver) | Serveren lokalt; grundlag for andre veje | Porten er kun lokal som standard. |
+| [B. Docker Compose](#b-docker-compose-på-en-hjemmeserver) | Samme maskine (`127.0.0.1`); grundlag for C og D | Porten er kun lokal som standard. |
 | [C. Med Tailscale](#c-med-tailscale) | Telefoner og computere på dit tailnet | Kun tailnet-enheder kan nå serveren; ingen åbne internetporte. |
 | [D. Bag egen reverse proxy](#d-bag-egen-reverse-proxy-med-https) | Internet og claude.ai | Serveren er offentligt tilgængelig; brug login og HTTPS. |
 
