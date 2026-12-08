@@ -749,6 +749,36 @@ def test_shopping_list_marks_unconfirmed_stock_and_links_to_counting(client):
     assert f'href="optaelling/{location_id}"' in response.text
 
 
+def test_shopping_list_links_to_all_zones_for_unconfirmed_stock(client):
+    conn = conn_of(client)
+    stock.add_stock(conn, [{"name": "Letmælk", "quantity": 1, "unit": "l", "location": "Køleskab"}],
+                    source="import")
+    stock.add_stock(conn, [{"name": "Letmælk", "quantity": 1, "unit": "l", "location": "Skab"}],
+                    source="import")
+    baseline.manage_baseline(conn, "add", name="Letmælk", min_quantity=3, unit="l")
+    conn.execute("UPDATE stock_items SET last_confirmed_at = '2000-01-01T00:00:00+00:00'")
+
+    response = client.get("/app/indkoeb", headers=AUTH)
+
+    assert 'href="optaelling"' in response.text
+
+
+def test_shopping_warning_preserves_uncertain_note(client):
+    conn = conn_of(client)
+    stock.add_stock(conn, [{"name": "Letmælk", "quantity": 1, "unit": "stk", "location": "Køleskab"}],
+                           source="import")["items"][0]
+    item = stock.add_stock(conn, [{"name": "Letmælk", "quantity": 1, "unit": "l", "location": "Køleskab"}],
+                           source="import")["items"][0]
+    baseline.manage_baseline(conn, "add", name="Letmælk", min_quantity=3, unit="l")
+    conn.execute("UPDATE stock_items SET last_confirmed_at = '2000-01-01T00:00:00+00:00' WHERE id = ?",
+                 (item["id"],))
+
+    response = client.get("/app/indkoeb", headers=AUTH)
+
+    assert "Tjek først" in response.text
+    assert "anden enhed, som ikke er talt med" in response.text
+
+
 def test_confirm_yes_resolves_the_question(client):
     fill(conn_of(client))
     page = client.get("/app/bekraeft", headers=AUTH).text

@@ -120,7 +120,7 @@ def get_shopping_suggestions(conn: sqlite3.Connection) -> list[dict[str, Any]]:
             "unconfirmed": [
                 {"stock_item_id": i["id"], "quantity": _q(i["available"]), "unit": i["unit"],
                  "location": i["location"], "location_id": location_ids[i["id"]]}
-                for i in pool if i["unconfirmed"] and i["available"] > 0
+                for i in pool if i["unconfirmed"] and i["available"] > 0 and _unit(i["unit"]) == unit
             ],
         })
     return suggestions

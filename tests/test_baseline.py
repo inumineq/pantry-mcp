@@ -115,6 +115,20 @@ def test_unconfirmed_stock_still_counts_and_is_exposed_for_review(conn):
                                    "location": "Køleskab", "location_id": 1}
 
 
+def test_unconfirmed_stock_in_other_unit_is_not_exposed_as_counted(conn):
+    add(conn, "Letmælk", 1, unit="stk")
+    manage(conn, "add", name="Letmælk", min_quantity=2, unit="l")
+    item_id = conn.execute("SELECT id FROM stock_items").fetchone()[0]
+    conn.execute("UPDATE stock_items SET last_confirmed_at = '2000-01-01T00:00:00+00:00' WHERE id = ?",
+                 (item_id,))
+
+    s = suggestions(conn)["Letmælk"]
+
+    assert s["have"] == 0
+    assert s["unconfirmed"] == []
+    assert s["uncertain"] is True
+
+
 def test_no_suggestion_when_baseline_is_met(conn):
     add(conn, "Letmælk", 3, unit="l")
     manage(conn, "add", name="Letmælk", min_quantity=2, unit="l")

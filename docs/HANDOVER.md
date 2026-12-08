@@ -177,8 +177,10 @@ Ejer: `services/imports.py`, `services/baseline.py`, `tools/imports.py`,
 - Lokationsforslag: (1) hvor produktet sidst lå, (2) kategori-tabel (frost → Fryser, mejeri/kød/
   fisk/frugt og grønt → Køleskab, kolonial → første pantry-zone), (3) ellers første pantry-zone.
 - `manage_baseline(action: add|update|remove, ...)` og `get_shopping_suggestions()`: baseline
-  minus `available`-beholdning (pr. produkt eller kategori). Returnerer `{name, missing,
-  unit, search_term, preferred_store}`.
+  minus `available`-beholdning (pr. produkt eller kategori). Hvert forslag returnerer `{name,
+  missing, unit, search_term, preferred_store, have, uncertain, other_units, baseline_id,
+  category, unconfirmed}`. `unconfirmed` indeholder id, disponibel mængde, enhed og zone for
+  ubekræftede poster i baselinens enhed; de indgår stadig i `have`.
 - CSV-import: kolonner `name,min_quantity,unit,category,preferred_store,search_term,note`.
 
 ### WP4 · Opskrifter og madplan
