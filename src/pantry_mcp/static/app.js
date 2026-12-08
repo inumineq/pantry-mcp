@@ -161,7 +161,8 @@
       if (result.status === 401) return toLogin();
       const card = result.card;
       const notice = card?.querySelector(".notice")?.textContent;
-      if (notice?.startsWith("Underskud:") || notice?.startsWith("Advarsel:")) toast(notice, { life: 6000 });
+      const warning = notice?.match(/(Underskud:.*|Advarsel:.*)/s)?.[0];
+      if (warning) toast(warning, { life: 6000 });
       const shown = targets.find((el) => el.classList.contains("item"));
       if (!result.ok || !card) {
         restore();

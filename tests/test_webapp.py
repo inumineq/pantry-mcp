@@ -162,7 +162,9 @@ def test_used_warns_when_it_takes_reserved_stock(client):
 
     resp = client.post(f"/app/vare/{item['id']}/brugt", headers={**SAME, "HX-Request": "true"})
 
-    assert "reserveret til madplanen blev brugt" in resp.text
+    assert 'class="notice"' in resp.text
+    assert "Markeret som brugt." in resp.text
+    assert "Advarsel: 1 pakke reserveret til madplanen blev brugt." in resp.text
 
 
 def test_actions_without_htmx_redirect_back_to_the_zone(client):

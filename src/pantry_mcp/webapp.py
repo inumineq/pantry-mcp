@@ -513,7 +513,8 @@ def _item_action(request: Request, conn: sqlite3.Connection, item_id: int, actio
 def item_used(request: Request, conn: Conn, item_id: int) -> Response:
     def act() -> str:
         result = stock.consume_stock(conn, item_id, "brugt", source=SRC)
-        return result.get("message", "Markeret som brugt.")
+        message = result.get("message")
+        return f"Markeret som brugt. {message}" if message else "Markeret som brugt."
     return _item_action(request, conn, item_id, act)
 
 
@@ -521,7 +522,8 @@ def item_used(request: Request, conn: Conn, item_id: int) -> Response:
 def item_half(request: Request, conn: Conn, item_id: int) -> Response:
     def act() -> str:
         result = stock.consume_stock(conn, item_id, "halvt", source=SRC)
-        return result.get("message", f"Brugt {num(result['consumed'])}.")
+        message = f"Brugt {num(result['consumed'])}."
+        return f"{message} {result['message']}" if result.get("message") else message
     return _item_action(request, conn, item_id, act)
 
 

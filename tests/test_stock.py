@@ -173,7 +173,7 @@ def test_consume_beyond_stock_empties_and_reports_shortfall(conn):
     add(conn, "Smør", 1, "køl")
     res = stock.consume_stock(conn, "smør", 3)
     assert (res["consumed"], res["shortfall"], res["items"][0]["status"]) == (1.0, 2.0, "consumed")
-    assert "Underskud" in res["message"]
+    assert "Underskud: der manglede 2 stk." in res["message"]
 
 
 def test_consume_warns_when_it_uses_reserved_stock(conn):

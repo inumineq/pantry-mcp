@@ -254,7 +254,8 @@ def consume_stock(
               "reserved_consumed": _q(reserved_consumed), "dry_run": dry_run}
     warnings = []
     if result["shortfall"] > _EPS:
-        warnings.append(f"Underskud: der manglede {_quantity_text(result['shortfall'])}.")
+        unit = views[0]["unit"] if views else items[0]["unit"]
+        warnings.append(f"Underskud: der manglede {_quantity_text(result['shortfall'])} {unit}.")
     if result["reserved_consumed"] > _EPS:
         unit = views[0]["unit"]
         quantity = _quantity_text(result["reserved_consumed"])
