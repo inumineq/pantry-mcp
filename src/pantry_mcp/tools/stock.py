@@ -93,7 +93,8 @@ def register(server: MCPServer, ctx: Context) -> None:
         `ref` er varens navn, id eller label-kode (F-001). `amount` er et tal i varens enhed eller
         "halvt"/"half" eller "tomt"/"all"/"brugt". Ved flere varer af samme slags bruges den med
         kortest holdbarhed først. Ligger varen i flere zoner, svarer tool'et "ambiguous": angiv
-        så `location`. `shortfall` > 0 betyder, at lageret havde mindre end angivet."""
+        så `location`. `shortfall` > 0 betyder, at lageret havde mindre end angivet. Svaret indeholder
+        en dansk `message`, hvis forbruget giver underskud eller bruger mængde reserveret til madplan."""
         return ok(**stock.consume_stock(conn, ref, amount, location=location, dry_run=dry_run))
 
     @server.tool()

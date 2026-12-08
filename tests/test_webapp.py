@@ -148,6 +148,23 @@ def test_used_on_a_freezer_item_draws_it_and_logs_source_app(client):
     assert "Bolognese" not in client.get("/app/zone/2", headers=AUTH).text
 
 
+def test_used_warns_when_it_takes_reserved_stock(client):
+    conn = conn_of(client)
+    item = stock.add_stock(conn, [{"name": "Oksekød", "quantity": 1, "unit": "pakke", "location": "køl"}],
+                          source="mcp")["items"][0]
+    today = clock.today().isoformat()
+    conn.execute("INSERT INTO meal_plans (title, start_date, end_date, source, created_at)"
+                 " VALUES ('Uge', ?, ?, 'chat', 'x')", (today, today))
+    meal = conn.execute("INSERT INTO meals (meal_plan_id, date, name, status)"
+                        " VALUES (1, ?, 'Aftensmad', 'planned')", (today,)).lastrowid
+    conn.execute("INSERT INTO meal_ingredients (meal_id, name, planned_quantity, unit, stock_item_id)"
+                 " VALUES (?, 'oksekød', 1, 'pakke', ?)", (meal, item["id"]))
+
+    resp = client.post(f"/app/vare/{item['id']}/brugt", headers={**SAME, "HX-Request": "true"})
+
+    assert "reserveret til madplanen blev brugt" in resp.text
+
+
 def test_actions_without_htmx_redirect_back_to_the_zone(client):
     items = fill(conn_of(client))
     resp = client.post(f"/app/vare/{items['Bolognese']['id']}/halvt", headers=SAME, follow_redirects=False)

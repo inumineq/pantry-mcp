@@ -238,16 +238,30 @@ def consume_stock(
             pool, wanted = items[:1], _q(items[0]["quantity"] * fraction)
         else:
             pool, wanted = items, number
-        remaining, touched = wanted, []
+        remaining, touched, reserved_consumed = wanted, [], 0.0
         for item in pool:
             if remaining <= _EPS:
                 break
-            take = min(float(item["quantity"]), remaining)
+            quantity = float(item["quantity"])
+            take = min(quantity, remaining)
+            available = max(quantity - float(stock_view(conn, item["id"])["reserved"]), 0.0)
+            reserved_consumed += min(take, max(take - available, 0.0))
             _set_quantity(conn, item, item["quantity"] - take, EventType.CONSUMED, source=source, actor=actor)
             remaining = _q(remaining - take)
             touched.append(item["id"])
         views = [stock_view(conn, i) for i in touched]
-    return {"items": views, "consumed": _q(wanted - remaining), "shortfall": remaining, "dry_run": dry_run}
+    result = {"items": views, "consumed": _q(wanted - remaining), "shortfall": remaining,
+              "reserved_consumed": _q(reserved_consumed), "dry_run": dry_run}
+    warnings = []
+    if result["shortfall"] > _EPS:
+        warnings.append(f"Underskud: der manglede {_quantity_text(result['shortfall'])}.")
+    if result["reserved_consumed"] > _EPS:
+        unit = views[0]["unit"]
+        quantity = _quantity_text(result["reserved_consumed"])
+        warnings.append(f"Advarsel: {quantity} {unit} reserveret til madplanen blev brugt.")
+    if warnings:
+        result["message"] = " ".join(warnings)
+    return result
 
 
 def adjust_stock(
@@ -391,6 +405,10 @@ def discard_stock(
 def _q(x: float) -> float:
     """Afrund mængder, så flydende tal ikke efterlader 0.30000000000000004."""
     return round(float(x), 6) + 0.0
+
+
+def _quantity_text(x: float) -> str:
+    return f"{_q(x):g}".replace(".", ",")
 
 
 def _now() -> str:

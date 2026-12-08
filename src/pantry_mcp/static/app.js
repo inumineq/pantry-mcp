@@ -160,6 +160,8 @@
       try { result = await send(form, body); } catch { result = { ok: false, card: null }; }
       if (result.status === 401) return toLogin();
       const card = result.card;
+      const notice = card?.querySelector(".notice")?.textContent;
+      if (notice?.startsWith("Underskud:") || notice?.startsWith("Advarsel:")) toast(notice, { life: 6000 });
       const shown = targets.find((el) => el.classList.contains("item"));
       if (!result.ok || !card) {
         restore();

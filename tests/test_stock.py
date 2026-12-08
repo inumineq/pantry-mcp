@@ -173,6 +173,22 @@ def test_consume_beyond_stock_empties_and_reports_shortfall(conn):
     add(conn, "Smør", 1, "køl")
     res = stock.consume_stock(conn, "smør", 3)
     assert (res["consumed"], res["shortfall"], res["items"][0]["status"]) == (1.0, 2.0, "consumed")
+    assert "Underskud" in res["message"]
+
+
+def test_consume_warns_when_it_uses_reserved_stock(conn):
+    item = add(conn, "Hakket oksekød", 500, "køl", unit="g")
+    conn.execute("INSERT INTO meal_plans (title, start_date, end_date, source, created_at)"
+                 " VALUES ('Uge', ?, ?, 'chat', 'x')", (TODAY, TODAY))
+    meal = conn.execute("INSERT INTO meals (meal_plan_id, date, name, status)"
+                        " VALUES (1, ?, 'Bolognese', 'planned')", (TODAY,)).lastrowid
+    conn.execute("INSERT INTO meal_ingredients (meal_id, name, planned_quantity, unit, stock_item_id)"
+                 " VALUES (?, 'oksekød', 400, 'g', ?)", (meal, item["id"]))
+
+    res = stock.consume_stock(conn, item["id"], 200)
+
+    assert res["reserved_consumed"] == 100
+    assert "100 g reserveret" in res["message"]
 
 
 def test_consume_same_product_in_two_zones_is_ambiguous_without_location(conn):
@@ -554,6 +570,27 @@ async def test_tool_consume_coarse_amount_and_dry_run(server, conn):
     res = await call(server, "consume_stock", ref=item["id"], amount="halvt", dry_run=True)
     assert (res["status"], res["dry_run"], res["items"][0]["quantity"]) == ("ok", True, 200.0)
     assert stock.stock_view(conn, item["id"])["quantity"] == 400.0
+
+
+async def test_tool_consume_response_names_shortfall(server, conn):
+    item = add(conn, "Smør", 1, "køl")
+    result = await call(server, "consume_stock", ref=item["id"], amount=3)
+    assert result["shortfall"] == 2
+    assert "Underskud" in result["message"]
+
+
+async def test_tool_consume_response_warns_about_reserved_stock(server, conn):
+    item = add(conn, "Oksekød", 1, "køl", unit="pakke")
+    conn.execute("INSERT INTO meal_plans (title, start_date, end_date, source, created_at)"
+                 " VALUES ('Uge', ?, ?, 'chat', 'x')", (TODAY, TODAY))
+    meal = conn.execute("INSERT INTO meals (meal_plan_id, date, name, status)"
+                        " VALUES (1, ?, 'Aftensmad', 'planned')", (TODAY,)).lastrowid
+    conn.execute("INSERT INTO meal_ingredients (meal_id, name, planned_quantity, unit, stock_item_id)"
+                 " VALUES (?, 'oksekød', 1, 'pakke', ?)", (meal, item["id"]))
+
+    result = await call(server, "consume_stock", ref=item["id"], amount=1)
+
+    assert "reserveret til madplanen blev brugt" in result["message"]
 
 
 async def test_tool_adjust_move_discard(server, conn):

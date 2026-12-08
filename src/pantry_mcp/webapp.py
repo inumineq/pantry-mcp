@@ -512,8 +512,8 @@ def _item_action(request: Request, conn: sqlite3.Connection, item_id: int, actio
 @router.post("/vare/{item_id}/brugt", dependencies=writes)
 def item_used(request: Request, conn: Conn, item_id: int) -> Response:
     def act() -> str:
-        stock.consume_stock(conn, item_id, "brugt", source=SRC)
-        return "Markeret som brugt."
+        result = stock.consume_stock(conn, item_id, "brugt", source=SRC)
+        return result.get("message", "Markeret som brugt.")
     return _item_action(request, conn, item_id, act)
 
 
@@ -521,7 +521,7 @@ def item_used(request: Request, conn: Conn, item_id: int) -> Response:
 def item_half(request: Request, conn: Conn, item_id: int) -> Response:
     def act() -> str:
         result = stock.consume_stock(conn, item_id, "halvt", source=SRC)
-        return f"Brugt {num(result['consumed'])}."
+        return result.get("message", f"Brugt {num(result['consumed'])}.")
     return _item_action(request, conn, item_id, act)
 
 
