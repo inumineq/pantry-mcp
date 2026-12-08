@@ -40,6 +40,8 @@ services:
     image: ghcr.io/inumineq/pantry-mcp:${PANTRY_VERSION:-0.3.0}
     profiles: [backup]
     command: ["python", "-m", "pantry_mcp.backup"]
+    healthcheck:
+      disable: true
     depends_on:
       pantry:
         condition: service_healthy
