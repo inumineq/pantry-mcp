@@ -63,7 +63,7 @@
         <input name="category" value="{{ form.category or '' }}" placeholder="Fx Mejeri">
       </label>
     </div>
-    <p class="hint">Uden dato foreslår Pantry en standarddato ud fra zonen. Den er et estimat, ikke en garanti, og kan rettes her.</p>
+    <p class="hint">Uden dato foreslår Pantry varens eller zonens standarddato. Den er et estimat, ikke en garanti, og kan rettes her.</p>
   </details>
   <input type="hidden" name="ean" value="{{ form.ean or '' }}">
   <p class="ean-chip mono" data-ean-chip {% if not form.ean %}hidden{% endif %}>EAN <span data-ean-text>{{ form.ean or '' }}</span></p>

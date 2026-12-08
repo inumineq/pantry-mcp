@@ -28,8 +28,9 @@ from pantry_mcp.domain import (
 from pantry_mcp.services.matching import candidates, match_tiers, resolve_product
 from pantry_mcp.services.tx import transaction
 
-FREEZER_SHELF_LIFE_DAYS = 90  # holdbarhed, når en vare fryses ned
-THAWED_SHELF_LIFE_DAYS = 2    # holdbarhed, når en vare tages ud af fryseren
+# Bevidst brede skøn, så en dato ikke fremstår som en produktspecifik garanti.
+FREEZER_SHELF_LIFE_DAYS = 90
+THAWED_SHELF_LIFE_DAYS = 2
 DEFAULT_SHELF_LIFE_DAYS: dict[LocationKind, int] = {
     LocationKind.FRIDGE: 7,
     LocationKind.FREEZER: FREEZER_SHELF_LIFE_DAYS,
@@ -282,17 +283,19 @@ def adjust_stock(
     return {"items": views, "dry_run": dry_run}
 
 
-def set_best_before(conn: sqlite3.Connection, stock_item_id: int, value: str) -> dict[str, Any]:
+def set_best_before(
+    conn: sqlite3.Connection, stock_item_id: int, value: str, *, dry_run: bool = False
+) -> dict[str, Any]:
     """Ret en vares dato og gør den brugerangivne dato til den gældende dato."""
     best_before = _parse_date(value)
-    with transaction(conn):
+    with transaction(conn, dry_run=dry_run):
         row = conn.execute("SELECT id FROM stock_items WHERE id = ? AND status = 'active'", (stock_item_id,)).fetchone()
         if row is None:
             raise PantryError("Varen er ikke længere på lager.")
         conn.execute("UPDATE stock_items SET best_before = ?, best_before_estimated = 0 WHERE id = ?",
                      (best_before, stock_item_id))
         item = stock_view(conn, stock_item_id)
-    return item
+    return {**item, "dry_run": dry_run}
 
 
 def move_stock(

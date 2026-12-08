@@ -258,7 +258,7 @@ def freshness(item: dict[str, Any]) -> dict[str, str]:
     """Farvekode og tekst: rød (udløbet), gul (under 3 dage), grå (ubekræftet), grøn."""
     days, approx = item["days_left"], "ca. " if item["best_before_estimated"] else ""
     if days is not None and days < 0:
-        return {"state": "expired", "label": f"Udløbet {short_date(item['best_before'])}"}
+        return {"state": "expired", "label": f"Udløbet {approx}{short_date(item['best_before'])}"}
     if days is not None and days < SOON_DAYS:
         words = {0: "i dag", 1: "i morgen"}.get(days, f"om {days} dage")
         return {"state": "soon", "label": f"Udløber {approx}{words}"}

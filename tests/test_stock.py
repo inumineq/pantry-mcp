@@ -447,6 +447,39 @@ def test_get_expiring_includes_overdue_and_skips_undated(conn):
     assert len(stock.get_expiring(conn, days=14)) == 3
 
 
+def test_set_best_before_updates_estimate_and_dry_run(conn):
+    item = add(conn, "Yoghurt", 1, "køl")
+    result = stock.set_best_before(conn, item["id"], "2026-12-20", dry_run=True)
+    assert result["best_before"] == "2026-12-20"
+    assert result["best_before_estimated"] is False
+    assert stock.stock_view(conn, item["id"])["best_before_estimated"] is True
+    stock.set_best_before(conn, item["id"], "2026-12-20")
+    assert stock.stock_view(conn, item["id"])["best_before"] == "2026-12-20"
+
+
+@pytest.mark.parametrize("value", ["ikke-en-dato", "2026-02-30"])
+def test_set_best_before_rejects_invalid_date(conn, value):
+    item = add(conn, "Yoghurt", 1, "køl")
+    with pytest.raises(PantryError, match="dato"):
+        stock.set_best_before(conn, item["id"], value)
+
+
+def test_set_best_before_rejects_inactive_or_unknown_item(conn):
+    item = add(conn, "Yoghurt", 1, "køl")
+    stock.consume_stock(conn, item["id"], "all")
+    with pytest.raises(PantryError, match="ikke længere"):
+        stock.set_best_before(conn, item["id"], "2026-12-20")
+    with pytest.raises(PantryError, match="ikke længere"):
+        stock.set_best_before(conn, 99999, "2026-12-20")
+
+
+def test_estimated_stock_appears_in_expiring_list(conn):
+    item = add(conn, "Yoghurt", 1, "køl")
+    expiring = stock.get_expiring(conn, days=7)
+    assert [row["id"] for row in expiring] == [item["id"]]
+    assert expiring[0]["best_before_estimated"] is True
+
+
 # --- transaktioner -------------------------------------------------------------
 
 
@@ -474,6 +507,13 @@ async def call(server, name, **args):
     result = await server.call_tool(name, args)
     assert not result.is_error, result.content
     return result.structured_content
+
+
+async def test_set_best_before_tool_updates_estimated_date(server, conn):
+    item = add(conn, "Yoghurt", 1, "køl")
+    result = await call(server, "set_best_before", item_id=item["id"], best_before="2026-12-20")
+    assert result["best_before"] == "2026-12-20"
+    assert result["best_before_estimated"] is False
 
 
 async def test_acceptance_bolognese_in_the_freezer(server):
