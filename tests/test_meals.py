@@ -197,7 +197,7 @@ def test_materialize_draws_with_assumption_source_and_frees_reservation(conn, fr
     assert [a["status"] for a in assumptions(conn)] == ["pending", "pending"]
 
 
-def test_materialize_is_idempotent_day_by_day_and_auto_confirms_after_seven_days(conn, frozen_now, pantry):
+def test_materialize_is_idempotent_and_leaves_unasked_assumptions_pending(conn, frozen_now, pantry):
     plan(conn, SHAKSHUKA, BOLOGNESE)
     seen = []
     for day in range(0, 14):
@@ -213,13 +213,29 @@ def test_materialize_is_idempotent_day_by_day_and_auto_confirms_after_seven_days
     assert by_day[2][:3] == [4.0, 2, 0]          # onsdag: shakshuka er trukket fra én gang
     assert by_day[3][:3] == [4.0, 4, 0]          # torsdag: bolognese også
     assert by_day[8][:3] == [4.0, 4, 0]          # endnu ikke 7 døgn
-    assert by_day[9][:3] == [4.0, 4, 2]          # shakshukas antagelser er 7 døgn gamle
-    assert by_day[10][:3] == [4.0, 4, 4]
-    assert by_day[13] == by_day[10]              # intet sker bagefter
+    assert by_day[9][:3] == [4.0, 4, 0]          # ingen spørgsmål er vist endnu
+    assert by_day[10][:3] == [4.0, 4, 0]
+    assert by_day[13][:3] == [4.0, 4, 0]
     assert len({rest[3] for d, *rest in seen if d >= 3}) == 1  # ingen nye hændelser efter torsdag
     assert view(conn, pantry["beef"])["status"] == "consumed"
     assert view(conn, pantry["coconut"])["quantity"] == 300.0
     assert_replay(conn)
+
+
+def test_auto_confirmation_waits_seven_days_from_first_question(conn, frozen_now, pantry):
+    plan(conn, SHAKSHUKA)
+    at(frozen_now, 2)
+    meals.materialize_assumptions(conn)
+
+    at(frozen_now, 12)
+    assert meals.materialize_assumptions(conn)["auto_confirmed"] == 0
+    assert {a["status"] for a in assumptions(conn)} == {"pending"}
+
+    meals.get_pending_confirmations(conn)
+    asked_at = assumptions(conn)[0]["asked_at"]
+    at(frozen_now, 19)
+    assert meals.materialize_assumptions(conn)["auto_confirmed"] == 2
+    assert assumptions(conn)[0]["asked_at"] == asked_at
 
 
 def test_materialize_takes_only_what_is_left_and_the_question_says_so(conn, frozen_now, pantry):

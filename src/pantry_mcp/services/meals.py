@@ -194,7 +194,8 @@ def materialize_assumptions(conn: sqlite3.Connection) -> dict[str, int]:
     """Antag forbruget for passerede retter og autobekræft gamle antagelser. Idempotent.
 
     Planlagte retter med `date < today` trækkes fra og får status `cooked`, så de aldrig trækkes
-    igen. Ubesvarede antagelser ældre end `AUTO_CONFIRM_DAYS` bliver `confirmed`.
+    igen. Ubesvarede antagelser, hvis spørgsmål blev vist for mindst `AUTO_CONFIRM_DAYS` siden,
+    bliver `confirmed`.
     """
     today = clock.today().isoformat()
     with transaction(conn):
@@ -202,8 +203,8 @@ def materialize_assumptions(conn: sqlite3.Connection) -> dict[str, int]:
                            (today,)).fetchall()
         created = sum(_assume_meal(conn, r["id"]) for r in due)
         cutoff = clock.now() - timedelta(days=AUTO_CONFIRM_DAYS)
-        pending = conn.execute("SELECT id, created_at FROM consumption_assumptions WHERE status = 'pending'").fetchall()
-        old = [r["id"] for r in pending if datetime.fromisoformat(r["created_at"]) <= cutoff]
+        pending = conn.execute("SELECT id, asked_at FROM consumption_assumptions WHERE status = 'pending'").fetchall()
+        old = [r["id"] for r in pending if r["asked_at"] and datetime.fromisoformat(r["asked_at"]) <= cutoff]
         for aid in old:
             conn.execute("UPDATE consumption_assumptions SET status = 'confirmed', resolved_at = ? WHERE id = ?",
                          (clock.iso(clock.now()), aid))

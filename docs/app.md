@@ -19,7 +19,7 @@ Menuen nederst har fem punkter: Lager, Indkøb, Tilføj, Bekræft og Optæl.
 | Tilføj | Ny vare med mængde, enhed, zone, holdbarhed og kategori. Navnefeltet foreslår kendte varer. Scanner stregkoder. |
 | Pak en levering ud | Flere varer i træk. Scan eller skriv en vare, tjek mængde og zone, og tryk Næste vare. Til sidst viser appen, hvad der blev lagt i hver zone. |
 | Indkøb | Varer under baseline og det, I selv skriver på listen. Krydser og linjer deles med hele husstanden. Listen kan kopieres. |
-| Bekræft | Madplanens åbne spørgsmål: blev retten lavet, og hvor meget blev der brugt? |
+| Bekræft | Madplanens åbne spørgsmål: blev retten lavet, og hvor meget blev der brugt? Her vises både den reserverede mængde og den mængde, Pantry allerede har trukket fra lageret som en antagelse. Dit svar registrerer det faktiske forbrug og retter lageret til. Ubesvarede antagelser bekræftes automatisk syv dage efter, at spørgsmålet først blev vist. |
 | Optæl | Gå en zone igennem vare for vare: stadig der, væk eller ny mængde. |
 | Startpakke | Almindelige basisvarer til de zoner, I holder styr på, med tillæg for børnefamilie og vegetar. Sæt flueben ved det, I har, og tryk Læg på lager. Varerne kommer på lager og på baselinen. Det, der allerede er på lager, er krydset af og lægges ikke på igen. |
 | Historik | De seneste 100 hændelser med kilde (assistenten, appen, import, madplan) og kasserede varer pr. måned. |
