@@ -146,6 +146,10 @@
       const undos = targets.map((el) => setQuantity(el, `${fmt(quantity / 2)} ${unit}`));
       restore = () => undos.forEach((undo) => undo());
       text = `Halvt brugt: ${name}`;
+    } else if (kind === "minus-en") {
+      const undos = targets.map((el) => setQuantity(el, `${fmt(Math.max(0, quantity - 1))} ${unit}`));
+      restore = () => undos.forEach((undo) => undo());
+      text = `Brugt 1 ${unit}: ${name}`;
     } else {
       const undos = targets.map(leave);
       restore = () => undos.forEach((undo) => undo());

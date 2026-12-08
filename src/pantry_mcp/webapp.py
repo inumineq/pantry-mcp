@@ -527,6 +527,15 @@ def item_half(request: Request, conn: Conn, item_id: int) -> Response:
     return _item_action(request, conn, item_id, act)
 
 
+@router.post("/vare/{item_id}/minus-en", dependencies=writes)
+def item_minus_one(request: Request, conn: Conn, item_id: int) -> Response:
+    def act() -> str:
+        result = stock.consume_stock(conn, item_id, 1, source=SRC)
+        message = f"Brugt {num(result['consumed'])} {result['items'][0]['unit']}."
+        return f"{message} {result['message']}" if result.get("message") else message
+    return _item_action(request, conn, item_id, act)
+
+
 @router.post("/vare/{item_id}/flyt", dependencies=writes)
 def item_move(request: Request, conn: Conn, item_id: int, to_location: Annotated[int, Form()]) -> Response:
     def act() -> str:

@@ -167,6 +167,25 @@ def test_used_warns_when_it_takes_reserved_stock(client):
     assert "Advarsel: 1 pakke reserveret til madplanen blev brugt." in resp.text
 
 
+def test_minus_one_consumes_one_unit_and_warns_when_reserved(client):
+    conn = conn_of(client)
+    item = stock.add_stock(conn, [{"name": "Oksekød", "quantity": 3, "unit": "pakke", "location": "køl"}],
+                           source="mcp")["items"][0]
+    today = clock.today().isoformat()
+    conn.execute("INSERT INTO meal_plans (title, start_date, end_date, source, created_at)"
+                 " VALUES ('Uge', ?, ?, 'chat', 'x')", (today, today))
+    meal = conn.execute("INSERT INTO meals (meal_plan_id, date, name, status)"
+                        " VALUES (1, ?, 'Aftensmad', 'planned')", (today,)).lastrowid
+    conn.execute("INSERT INTO meal_ingredients (meal_id, name, planned_quantity, unit, stock_item_id)"
+                 " VALUES (?, 'oksekød', 3, 'pakke', ?)", (meal, item["id"]))
+
+    resp = client.post(f"/app/vare/{item['id']}/minus-en", headers={**SAME, "HX-Request": "true"})
+
+    assert "Brugt 1 pakke." in resp.text
+    assert "Advarsel: 1 pakke reserveret til madplanen blev brugt." in resp.text
+    assert stock.stock_view(conn, item["id"])["quantity"] == 2.0
+
+
 def test_actions_without_htmx_redirect_back_to_the_zone(client):
     items = fill(conn_of(client))
     resp = client.post(f"/app/vare/{items['Bolognese']['id']}/halvt", headers=SAME, follow_redirects=False)
