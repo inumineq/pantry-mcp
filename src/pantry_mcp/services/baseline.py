@@ -82,12 +82,15 @@ def manage_baseline(
 def get_shopping_suggestions(conn: sqlite3.Connection) -> list[dict[str, Any]]:
     """Det, der mangler for at nå baselinen. Hvert forslag:
     `{name, missing, unit, search_term, preferred_store, have, uncertain, other_units, baseline_id,
-    category}`.
+    category, unconfirmed}`. `unconfirmed` indeholder id, disponibel mængde og zone for poster, der
+    stadig tæller med, men bør tjekkes først.
 
     `have` er tilgængelig mængde i baselinens enhed. `uncertain=True` betyder, at der også ligger
     noget i andre enheder (`other_units`), som ikke er regnet med.
     """
     items = stock.list_stock(conn)
+    location_ids = {row["id"]: row["location_id"] for row in conn.execute(
+        "SELECT s.id, s.location_id FROM stock_items s WHERE s.status = 'active'")}
     suggestions = []
     for b in list_baseline(conn):
         if b["product_id"] is not None:
@@ -114,6 +117,11 @@ def get_shopping_suggestions(conn: sqlite3.Connection) -> list[dict[str, Any]]:
             "other_units": [{"quantity": _q(q), "unit": u} for u, q in other.items()],
             "baseline_id": b["id"],
             "category": b["category"],
+            "unconfirmed": [
+                {"stock_item_id": i["id"], "quantity": _q(i["available"]), "unit": i["unit"],
+                 "location": i["location"], "location_id": location_ids[i["id"]]}
+                for i in pool if i["unconfirmed"] and i["available"] > 0
+            ],
         })
     return suggestions
 

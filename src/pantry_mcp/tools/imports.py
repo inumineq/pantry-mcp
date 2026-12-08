@@ -97,7 +97,8 @@ def register(server: MCPServer, ctx: Context) -> None:
         Hvert forslag har `missing` i baselinens enhed, `search_term` og `preferred_store`, som kan
         bruges til at søge varen frem i en butik, hvis en sådan kilde er tilgængelig.
         `uncertain=true` betyder, at der ligger noget i en anden enhed, som ikke er regnet med:
-        spørg brugeren, før varen købes."""
+        spørg brugeren, før varen købes. `unconfirmed` viser lagerposter, der stadig tæller med,
+        men bør tjekkes først; brug `stock_item_id` med `adjust_stock` for at bekræfte eller rette mængden."""
         return ok(**shopping.get_list(conn))
 
     @server.tool()

@@ -703,8 +703,12 @@ def _shopping_state(conn: sqlite3.Connection) -> dict[str, Any]:
         note = row["preferred_store"] or ""
         if row["uncertain"]:
             note = "Der ligger også noget i en anden enhed, som ikke er talt med."
+        if row["unconfirmed"]:
+            note = "Tjek først: ubekræftet lager tæller med. " + (note if note else "")
+        review = row["unconfirmed"][0] if row["unconfirmed"] else None
         lines.append({"key": row["key"], "kind": "baseline", "title": row["name"], "amount": amount,
                       "checked": row["checked"], "note": note,
+                      "review_url": f"optaelling/{review['location_id']}" if review else None,
                       "copy": f"{row['search_term'] or row['name']}: {amount}"})
     lines.extend({"key": row["key"], "kind": "free", "title": row["text"], "amount": "",
                   "checked": row["checked"], "note": "Fra assistenten" if row["added_by"] == "mcp" else "",

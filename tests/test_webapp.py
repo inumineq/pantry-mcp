@@ -734,6 +734,21 @@ def test_shopping_list_has_checkboxes_and_copy_text(client):
     assert "Kopiér liste" in text
 
 
+def test_shopping_list_marks_unconfirmed_stock_and_links_to_counting(client):
+    conn = conn_of(client)
+    item = stock.add_stock(conn, [{"name": "Letmælk", "quantity": 1, "unit": "l", "location": "Køleskab"}],
+                           source="import")["items"][0]
+    location_id = conn.execute("SELECT location_id FROM stock_items WHERE id = ?", (item["id"],)).fetchone()[0]
+    baseline.manage_baseline(conn, "add", name="Letmælk", min_quantity=3, unit="l")
+    conn.execute("UPDATE stock_items SET last_confirmed_at = '2000-01-01T00:00:00+00:00' WHERE id = ?",
+                 (item["id"],))
+
+    response = client.get("/app/indkoeb", headers=AUTH)
+
+    assert "Tjek først: ubekræftet lager tæller med." in response.text
+    assert f'href="optaelling/{location_id}"' in response.text
+
+
 def test_confirm_yes_resolves_the_question(client):
     fill(conn_of(client))
     page = client.get("/app/bekraeft", headers=AUTH).text
