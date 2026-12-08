@@ -67,10 +67,21 @@ def test_add_estimates_best_before_from_default_shelf_life(conn):
     assert (item["best_before"], item["best_before_estimated"], item["days_left"]) == (days(7), True, 7)
 
 
-def test_add_without_shelf_life_leaves_best_before_empty(conn):
-    item = add(conn, "Bolognese", 6, "fryser", unit="portion")
-    assert (item["best_before"], item["best_before_estimated"], item["days_left"]) == (None, False, None)
-    assert (item["quantity"], item["unit"], item["location"], item["status"]) == (6.0, "portion", "Fryser", "active")
+@pytest.mark.parametrize("location,days_ahead", [("køl", 7), ("fryser", 90), ("skab", 180), ("lager", 180)])
+def test_add_estimates_best_before_from_zone_kind(conn, location, days_ahead):
+    item = add(conn, "Vare uden produktstandard", 1, location)
+    assert (item["best_before"], item["best_before_estimated"], item["days_left"]) == (
+        days(days_ahead), True, days_ahead)
+
+
+def test_add_does_not_change_existing_stock_dates(conn):
+    old = add(conn, "Ældre vare", 1, "skab")
+    conn.execute("UPDATE stock_items SET best_before = NULL, best_before_estimated = 0 WHERE id = ?", (old["id"],))
+    new = add(conn, "Ny vare", 1, "skab")
+    prior = conn.execute("SELECT best_before, best_before_estimated FROM stock_items WHERE id = ?",
+                         (old["id"],)).fetchone()
+    assert tuple(prior) == (None, 0)
+    assert new["best_before_estimated"] is True
 
 
 def test_add_with_known_best_before_is_not_estimated(conn):

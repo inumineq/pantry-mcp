@@ -19,6 +19,16 @@
   <p class="facts">{% if item.brand %}{{ item.brand }}{% endif %}{% if item.brand and (item.note or item.reserved) %} · {% endif %}{% if item.note %}{{ item.note }}{% endif %}{% if item.note and item.reserved %} · {% endif %}{% if item.reserved %}{{ item.reserved|num }} {{ item.unit }} er reserveret til madplanen{% endif %}</p>
   {% endif %}
 
+  <form class="choice-group" method="post" action="{{ app_root(request) }}vare/{{ item.id }}/dato" hx-boost="false">
+    <h3>Bedst før</h3>
+    {% if item.best_before_estimated %}<p class="hint">Datoen er et estimat. Ret den, hvis du kender datoen.</p>{% endif %}
+    <div class="pair">
+      <label for="best-before">Dato</label>
+      <input id="best-before" type="date" name="best_before" value="{{ item.best_before }}" required>
+      <button>Gem dato</button>
+    </div>
+  </form>
+
   <div class="pair">
     <form method="post" action="{{ app_root(request) }}vare/{{ item.id }}/brugt" data-act="brugt" hx-boost="false">
       <button class="primary wide">Brugt</button>

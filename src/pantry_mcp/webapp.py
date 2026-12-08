@@ -477,6 +477,16 @@ def item_page(request: Request, conn: Conn, item_id: int) -> HTMLResponse:
     return _page(request, "item.html", item=item, zone_id=zone_id, zones=stock.list_locations(conn))
 
 
+@router.post("/vare/{item_id}/dato", dependencies=writes)
+def item_best_before(request: Request, conn: Conn, item_id: int,
+                     best_before: Annotated[str, Form()]) -> Response:
+    try:
+        stock.set_best_before(conn, item_id, best_before)
+    except PantryError as e:
+        return _page(request, "message.html", status=400, title="Datoen blev ikke ændret", message=str(e))
+    return _redirect(f"{PREFIX}/vare/{item_id}")
+
+
 def _item_action(request: Request, conn: sqlite3.Connection, item_id: int, action: Any) -> Response:
     """Fælles for brugt/halvt/flyt/kassér: HTMX får det opdaterede kort, ellers tilbage til zonen."""
     try:

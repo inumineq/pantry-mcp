@@ -102,6 +102,18 @@ def test_zone_groups_by_category_with_colour_codes(client):
     assert "state-expired" in text
 
 
+def test_an_estimated_best_before_can_be_corrected(client):
+    conn = conn_of(client)
+    item = stock.add_stock(conn, [{"name": "Letmælk", "quantity": 1, "location": "køl"}], source="app")["items"][0]
+    page = client.get(f"/app/vare/{item['id']}", headers=AUTH).text
+    assert "Datoen er et estimat" in page
+    response = client.post(f"/app/vare/{item['id']}/dato", data={"best_before": "2026-12-11"}, headers=SAME,
+                           follow_redirects=False)
+    assert response.status_code == 303, response.text
+    updated = stock.stock_view(conn, item["id"])
+    assert (updated["best_before"], updated["best_before_estimated"]) == ("2026-12-11", False)
+
+
 @pytest.mark.parametrize("item,expected", [
     ({"days_left": -1, "best_before": "2026-12-06", "best_before_estimated": False, "unconfirmed": True}, "expired"),
     ({"days_left": 2, "best_before": "2026-12-09", "best_before_estimated": True, "unconfirmed": False}, "soon"),
