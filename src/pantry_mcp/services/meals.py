@@ -112,7 +112,7 @@ def register_meal_plan(
 
 def _reserve(conn: sqlite3.Connection, meal_id: int, ing: dict[str, Any]) -> None:
     """Skriv rækkerne for én ingrediens: en pr. reserveret vare og en uden vare for det, der mangler."""
-    name, quantity, unit = ing["name"], ing.get("quantity"), ing.get("unit")
+    name, quantity, unit = ing["name"], ing.get("quantity"), ing.get("unit") or "stk"
     product_id, items, _ = find_stock(conn, name)
     insert = ("INSERT INTO meal_ingredients (meal_id, product_id, name, planned_quantity, unit, stock_item_id)"
               " VALUES (?, ?, ?, ?, ?, ?)")
@@ -124,10 +124,19 @@ def _reserve(conn: sqlite3.Connection, meal_id: int, ing: dict[str, Any]) -> Non
         # Gemmes i varens enhed, så `reserved` i stock_view summerer rigtigt. Kunne enheden ikke
         # omregnes, er der talt antal (samme tal); opskriftens enhed beholdes, så usikkerheden følger med.
         row_unit = item["unit"] if unit_factor(unit, item["unit"]) is not None else unit
-        conn.execute(insert, (meal_id, product_id, name, amount, row_unit, item["id"]))
+        _insert_ingredient(conn, insert, (meal_id, product_id, name, amount, row_unit, item["id"]))
     short = q(quantity - taken)
     if short > _EPS:
-        conn.execute(insert, (meal_id, product_id, name, short, unit or "stk", None))
+        _insert_ingredient(conn, insert, (meal_id, product_id, name, short, unit, None))
+
+
+def _insert_ingredient(conn: sqlite3.Connection, sql: str, values: tuple[Any, ...]) -> None:
+    try:
+        conn.execute(sql, values)
+    except sqlite3.IntegrityError as exc:
+        if "meal_ingredients.unit" in str(exc):
+            raise PantryError("Ingrediensen skal have en gyldig enhed, f.eks. stk.") from exc
+        raise
 
 
 def _missing(conn: sqlite3.Connection, meal_id: int) -> list[dict[str, Any]]:

@@ -96,6 +96,14 @@ def test_packs_against_grams_reserve_and_assume_one_pack(conn, frozen_now):
     assert_replay(conn)
 
 
+def test_register_uses_default_unit_when_ingredient_unit_is_missing(conn):
+    tomatoes = add(conn, "Hakkede tomater", 2, "skab", unit="dåse")
+    result = plan(conn, {"date": TUESDAY, "name": "Tomatsauce",
+                         "ingredients": [{"name": "hakkede tomater", "quantity": 1}]})
+    assert view(conn, tomatoes)["reserved"] == 1.0
+    assert result["meals"][0]["ingredients"][0]["unit"] == "stk"
+
+
 def test_register_does_not_double_book(conn):
     eggs = add(conn, "Æg", 6, "køl")
     plan(conn, {"date": TUESDAY, "name": "Shakshuka", "ingredients": [{"name": "æg", "quantity": 4}]})
