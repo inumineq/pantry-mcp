@@ -87,6 +87,21 @@ async def test_summary_counts_unconfirmed(server, stocked, frozen_now):
     assert summary["unconfirmed"] == 1
 
 
+async def test_summary_does_not_start_pending_confirmation_timer(server, conn):
+    passed_meals(conn, 1)
+    await read(server, "pantry://summary")
+    asked_at = conn.execute("SELECT asked_at FROM consumption_assumptions").fetchone()[0]
+    assert asked_at is None
+
+
+async def test_storage_items_without_shelf_life_do_not_expire(server):
+    result = await server.call_tool("add_stock", {"items": [{"name": "Toiletpapir", "quantity": 1,
+                                                               "unit": "pakke", "location": "lager",
+                                                               "category": "Husholdning"}]})
+    assert not result.is_error
+    assert result.structured_content["items"][0]["best_before"] is None
+
+
 async def test_expiring_is_short_and_actionable(server, stocked):
     data = await read(server, "pantry://expiring")
     assert [i["product"] for i in data["items"]] == ["Letmælk"]

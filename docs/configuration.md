@@ -48,12 +48,15 @@ Disse læses kun af compose-filerne, ikke af Pantry selv.
 
 | Variabel | Standard | Fil | Betydning |
 | --- | --- | --- | --- |
-| `PANTRY_VERSION` | `latest` | begge | Tag på `ghcr.io/inumineq/pantry-mcp`, fx `0.1.0`. |
+| `PANTRY_VERSION` | `0.3.0` | begge | Tag på `ghcr.io/inumineq/pantry-mcp`, fx `0.3.0` eller `latest`. |
 | `PANTRY_BIND` | `127.0.0.1` | `compose.yaml` | Adressen på værten, porten udgives på. |
 | `PANTRY_PUBLISH_PORT` | `8000` | `compose.yaml` | Porten på værten. |
 | `TS_AUTHKEY` | kræves | `compose.tailscale.yaml` | Auth-nøgle fra Tailscale-admin. |
 | `TS_HOSTNAME` | `pantry` | `compose.tailscale.yaml` | Maskinens navn på tailnettet. Adressen bliver `https://<TS_HOSTNAME>.<dit-tailnet>.ts.net`. |
 | `TS_SERVE_FILE` | `serve.json` | `compose.tailscale.yaml` | `serve.json`: kun dit tailnet. `serve.funnel.json`: offentligt via Tailscale Funnel (kræver OAuth). Se [tailscale.md](tailscale.md). |
+| `PANTRY_BACKUP_PATH` | `./backups` (`deploy/backups` fra repoets rod) | begge, backup-profil | Mappe på værten; opret den og giv uid 10001 skriveret. Backup indeholder adgangshemmeligheder og skal krypteres før ekstern lagring. |
+| `PANTRY_BACKUP_INTERVAL` | `86400` | begge, backup-profil | Sekunder mellem backupkopier. |
+| `PANTRY_BACKUP_RETENTION` | `7` | begge, backup-profil | Antal generationer, der beholdes. |
 
 `PANTRY_TOKEN`, `OFF_LOOKUP`, `PANTRY_TZ`, `PANTRY_APP_AUTH`, `PANTRY_PUBLIC_URL` og
 `PANTRY_OAUTH_PASSWORD` sendes videre til Pantry i begge compose-filer, `PANTRY_ALLOWED_HOSTS` kun i

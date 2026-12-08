@@ -4,6 +4,11 @@ Denne vejledning forbinder din egen Pantry-server til claude.ai som custom conne
 af flere valgfrie veje. Pantry virker lige så godt over stdio eller på dit tailnet med Claude
 Code og Claude Desktop ([self-hosting.md](self-hosting.md), [tailscale.md](tailscale.md)).
 
+Vælg claude.ai, hvis du vil bruge connectoren på web eller i Claude-mobilappen. Det kræver en
+offentligt tilgængelig HTTPS-adresse og OAuth. Login beskytter adgangen, men serverens login- og
+connector-endpoints er synlige fra internettet, og samtalens Pantry-data går gennem Anthropics
+servere. Funnel er valgfrit: brug det, eller en egen HTTPS-proxy.
+
 ## Forudsætninger
 
 claude.ai forbinder fra Anthropics servere, ikke fra din telefon eller computer. Derfor skal:

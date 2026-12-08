@@ -65,6 +65,14 @@ def register(server: MCPServer, ctx: Context) -> None:
 
     @server.tool()
     @guarded
+    def set_best_before(item_id: int, best_before: str, dry_run: bool = False) -> dict[str, Any]:
+        """Ret en vares holdbarhedsdato, fx når et estimat skal erstattes med datoen på pakken.
+
+        Datoen angives som ÅÅÅÅ-MM-DD; en tom værdi fjerner datoen. `dry_run=true` viser ændringen uden at gemme den."""
+        return ok(**stock.set_best_before(conn, item_id, best_before, dry_run=dry_run))
+
+    @server.tool()
+    @guarded
     def add_stock(items: list[NewStockItem], dry_run: bool = False) -> dict[str, Any]:
         """Læg en eller flere varer på lager, fx "6 portioner bolognese i fryseren" eller indkøb.
 
@@ -85,7 +93,8 @@ def register(server: MCPServer, ctx: Context) -> None:
         `ref` er varens navn, id eller label-kode (F-001). `amount` er et tal i varens enhed eller
         "halvt"/"half" eller "tomt"/"all"/"brugt". Ved flere varer af samme slags bruges den med
         kortest holdbarhed først. Ligger varen i flere zoner, svarer tool'et "ambiguous": angiv
-        så `location`. `shortfall` > 0 betyder, at lageret havde mindre end angivet."""
+        så `location`. `shortfall` > 0 betyder, at lageret havde mindre end angivet. Svaret indeholder
+        en dansk `message`, hvis forbruget giver underskud eller bruger mængde reserveret til madplan."""
         return ok(**stock.consume_stock(conn, ref, amount, location=location, dry_run=dry_run))
 
     @server.tool()

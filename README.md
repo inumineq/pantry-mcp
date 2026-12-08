@@ -16,14 +16,18 @@ skabe og lager. Claude, Pantry-appen og andre MCP-servere læser og skriver de s
 ## Installation
 
 Pantry er et program, du selv installerer og kører. Der er ingen fælles tjeneste og ingen konto.
-Vælg den vej, der passer dig. Ingen af dem er påkrævet, og de kan kombineres.
+Start med den adgang, husstanden har brug for. Ingen af vejene er påkrævet, og de kan
+kombineres:
 
-| Vej | Hvad du får | Vejledning |
-| --- | --- | --- |
-| Lokalt over stdio | Claude Code eller Claude Desktop på én computer. Intet netværk. | [self-hosting.md, A](docs/self-hosting.md#a-lokalt-over-stdio) |
-| Docker Compose | Én server til husstanden på en maskine, der altid er tændt. | [self-hosting.md, B](docs/self-hosting.md#b-docker-compose-på-en-hjemmeserver) |
-| Tailscale | Telefoner og computere når serveren over HTTPS, kun på dit tailnet. | [tailscale.md](docs/tailscale.md) |
-| claude.ai | Pantry som connector i claude.ai på web og i mobilappen. Serveren skal være offentlig. | [claude-ai.md](docs/claude-ai.md) |
+| Vej | Adgang | Privatlivsgrænse | Vejledning |
+| --- | --- | --- | --- |
+| Kun lokalt | Claude Code/Desktop på samme computer; stdio eller lokal server på en maskine, der er tændt, når du bruger Pantry | Ingen offentlig eller delt Pantry-server; databasen ligger lokalt. Klientens AI-tjeneste kan stadig modtage samtaledata. | [self-hosting.md](docs/self-hosting.md) |
+| Telefoner på tailnet | Pantry-appen og Claude Code/Desktop fra enheder på dit Tailscale-tailnet | Ingen åbne internetporte; kun tailnet-enheder kan nå serveren. | [tailscale.md](docs/tailscale.md) |
+| claude.ai | Connector på web og i mobilappen | Serveren er offentligt tilgængelig over HTTPS med login; Pantry-indhold sendes gennem Anthropics servere. | [claude-ai.md](docs/claude-ai.md) |
+
+Funnel er én mulig måde at give claude.ai offentlig HTTPS-adgang på, ikke et krav. En egen
+HTTPS-reverse-proxy er et alternativ. Vil du kun bruge Pantry lokalt eller på tailnettet, springer
+du claude.ai over.
 
 Lokalt over stdio kræver [uv](https://docs.astral.sh/uv/getting-started/installation/):
 

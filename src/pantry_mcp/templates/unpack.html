@@ -30,7 +30,7 @@
 <p class="banner ok" role="status" data-haptic>{{ last.product }} ligger i {{ last.location }}. <span class="mono">{{ last.quantity|num }} {{ last.unit }}</span></p>
 {% endif %}
 <h2 class="flow-title">{{ "Første vare" if not count else "Næste vare" }}</h2>
-<div {% if not error and not candidates %}data-scan-auto{% endif %}>
+<div>
 {% with action = app_root(request) ~ "udpak/vare", submit_label = "Næste vare" %}{% include "_add_form.html" %}{% endwith %}
 </div>
 {% if count %}<a class="button wide" href="{{ app_root(request) }}udpak/faerdig?varer={{ varer }}">Færdig, vis opsummering</a>{% endif %}

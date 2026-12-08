@@ -67,10 +67,42 @@ def test_add_estimates_best_before_from_default_shelf_life(conn):
     assert (item["best_before"], item["best_before_estimated"], item["days_left"]) == (days(7), True, 7)
 
 
-def test_add_without_shelf_life_leaves_best_before_empty(conn):
-    item = add(conn, "Bolognese", 6, "fryser", unit="portion")
-    assert (item["best_before"], item["best_before_estimated"], item["days_left"]) == (None, False, None)
-    assert (item["quantity"], item["unit"], item["location"], item["status"]) == (6.0, "portion", "Fryser", "active")
+@pytest.mark.parametrize("location,days_ahead", [("køl", 7), ("fryser", 90), ("skab", 180), ("lager", None)])
+def test_add_estimates_best_before_from_zone_kind(conn, location, days_ahead):
+    item = add(conn, "Vare uden produktstandard", 1, location)
+    assert (item["best_before"], item["best_before_estimated"], item["days_left"]) == (
+        (days(days_ahead), True, days_ahead) if days_ahead else (None, False, None))
+
+
+def test_freezer_estimate_takes_precedence_over_category(conn):
+    item = add(conn, "Kyllingebryst", 1, "fryser", category="Kød")
+    assert (item["best_before"], item["best_before_estimated"], item["days_left"]) == (days(90), True, 90)
+
+
+@pytest.mark.parametrize("name,category", [
+    ("Kartofler", "Frugt og grønt"), ("Løg", "Frugt og grønt"), ("Knækbrød", "Brød"),
+    ("Tortillas", "Brød"),
+])
+def test_category_estimates_only_apply_in_fridge(conn, name, category):
+    item = add(conn, name, 1, "skab", category=category)
+    assert (item["days_left"], item["best_before_estimated"]) == (180, True)
+
+
+def test_add_does_not_change_existing_stock_dates(conn):
+    old = add(conn, "Ældre vare", 1, "skab")
+    conn.execute("UPDATE stock_items SET best_before = NULL, best_before_estimated = 0 WHERE id = ?", (old["id"],))
+    new = add(conn, "Ny vare", 1, "skab")
+    prior = conn.execute("SELECT best_before, best_before_estimated FROM stock_items WHERE id = ?",
+                         (old["id"],)).fetchone()
+    assert tuple(prior) == (None, 0)
+    assert new["best_before_estimated"] is True
+
+
+def test_long_life_categories_do_not_get_zone_expiry_estimates(conn):
+    rice = add(conn, "Ris", 1, "skab", category="Kolonial")
+    paper = add(conn, "Toiletpapir", 1, "lager", category="Husholdning")
+    assert rice["best_before"] is None
+    assert paper["best_before"] is None
 
 
 def test_add_with_known_best_before_is_not_estimated(conn):
@@ -162,6 +194,22 @@ def test_consume_beyond_stock_empties_and_reports_shortfall(conn):
     add(conn, "Smør", 1, "køl")
     res = stock.consume_stock(conn, "smør", 3)
     assert (res["consumed"], res["shortfall"], res["items"][0]["status"]) == (1.0, 2.0, "consumed")
+    assert "Underskud: der manglede 2 stk." in res["message"]
+
+
+def test_consume_warns_when_it_uses_reserved_stock(conn):
+    item = add(conn, "Hakket oksekød", 500, "køl", unit="g")
+    conn.execute("INSERT INTO meal_plans (title, start_date, end_date, source, created_at)"
+                 " VALUES ('Uge', ?, ?, 'chat', 'x')", (TODAY, TODAY))
+    meal = conn.execute("INSERT INTO meals (meal_plan_id, date, name, status)"
+                        " VALUES (1, ?, 'Bolognese', 'planned')", (TODAY,)).lastrowid
+    conn.execute("INSERT INTO meal_ingredients (meal_id, name, planned_quantity, unit, stock_item_id)"
+                 " VALUES (?, 'oksekød', 400, 'g', ?)", (meal, item["id"]))
+
+    res = stock.consume_stock(conn, item["id"], 200)
+
+    assert res["reserved_consumed"] == 100
+    assert "100 g reserveret" in res["message"]
 
 
 def test_consume_same_product_in_two_zones_is_ambiguous_without_location(conn):
@@ -436,6 +484,46 @@ def test_get_expiring_includes_overdue_and_skips_undated(conn):
     assert len(stock.get_expiring(conn, days=14)) == 3
 
 
+def test_set_best_before_updates_estimate_and_dry_run(conn):
+    item = add(conn, "Yoghurt", 1, "køl")
+    result = stock.set_best_before(conn, item["id"], "2026-12-20", dry_run=True)
+    assert result["best_before"] == "2026-12-20"
+    assert result["best_before_estimated"] is False
+    assert stock.stock_view(conn, item["id"])["best_before_estimated"] is True
+    stock.set_best_before(conn, item["id"], "2026-12-20")
+    assert stock.stock_view(conn, item["id"])["best_before"] == "2026-12-20"
+
+
+def test_set_best_before_can_clear_date(conn):
+    item = add(conn, "Vare med dato", 1, "køl", best_before="2026-12-10")
+    result = stock.set_best_before(conn, item["id"], "")
+    assert (result["best_before"], result["best_before_estimated"]) == (None, False)
+    assert stock.stock_view(conn, item["id"])["best_before"] is None
+
+
+@pytest.mark.parametrize("value", ["ikke-en-dato", "2026-02-30"])
+def test_set_best_before_rejects_invalid_date(conn, value):
+    item = add(conn, "Yoghurt", 1, "køl")
+    with pytest.raises(PantryError, match="dato"):
+        stock.set_best_before(conn, item["id"], value)
+
+
+def test_set_best_before_rejects_inactive_or_unknown_item(conn):
+    item = add(conn, "Yoghurt", 1, "køl")
+    stock.consume_stock(conn, item["id"], "all")
+    with pytest.raises(PantryError, match="ikke længere"):
+        stock.set_best_before(conn, item["id"], "2026-12-20")
+    with pytest.raises(PantryError, match="ikke længere"):
+        stock.set_best_before(conn, 99999, "2026-12-20")
+
+
+def test_estimated_stock_appears_in_expiring_list(conn):
+    item = add(conn, "Yoghurt", 1, "køl")
+    expiring = stock.get_expiring(conn, days=7)
+    assert [row["id"] for row in expiring] == [item["id"]]
+    assert expiring[0]["best_before_estimated"] is True
+
+
 # --- transaktioner -------------------------------------------------------------
 
 
@@ -463,6 +551,13 @@ async def call(server, name, **args):
     result = await server.call_tool(name, args)
     assert not result.is_error, result.content
     return result.structured_content
+
+
+async def test_set_best_before_tool_updates_estimated_date(server, conn):
+    item = add(conn, "Yoghurt", 1, "køl")
+    result = await call(server, "set_best_before", item_id=item["id"], best_before="2026-12-20")
+    assert result["best_before"] == "2026-12-20"
+    assert result["best_before_estimated"] is False
 
 
 async def test_acceptance_bolognese_in_the_freezer(server):
@@ -503,6 +598,27 @@ async def test_tool_consume_coarse_amount_and_dry_run(server, conn):
     res = await call(server, "consume_stock", ref=item["id"], amount="halvt", dry_run=True)
     assert (res["status"], res["dry_run"], res["items"][0]["quantity"]) == ("ok", True, 200.0)
     assert stock.stock_view(conn, item["id"])["quantity"] == 400.0
+
+
+async def test_tool_consume_response_names_shortfall(server, conn):
+    item = add(conn, "Smør", 1, "køl")
+    result = await call(server, "consume_stock", ref=item["id"], amount=3)
+    assert result["shortfall"] == 2
+    assert "Underskud" in result["message"]
+
+
+async def test_tool_consume_response_warns_about_reserved_stock(server, conn):
+    item = add(conn, "Oksekød", 1, "køl", unit="pakke")
+    conn.execute("INSERT INTO meal_plans (title, start_date, end_date, source, created_at)"
+                 " VALUES ('Uge', ?, ?, 'chat', 'x')", (TODAY, TODAY))
+    meal = conn.execute("INSERT INTO meals (meal_plan_id, date, name, status)"
+                        " VALUES (1, ?, 'Aftensmad', 'planned')", (TODAY,)).lastrowid
+    conn.execute("INSERT INTO meal_ingredients (meal_id, name, planned_quantity, unit, stock_item_id)"
+                 " VALUES (?, 'oksekød', 1, 'pakke', ?)", (meal, item["id"]))
+
+    result = await call(server, "consume_stock", ref=item["id"], amount=1)
+
+    assert "reserveret til madplanen blev brugt" in result["message"]
 
 
 async def test_tool_adjust_move_discard(server, conn):

@@ -104,6 +104,9 @@
       row.querySelector("[data-note]").textContent = line.note;
       row.querySelector("[data-amount]").textContent = line.amount;
       row.querySelector("[data-remove]").hidden = line.kind !== "free";
+      const review = row.querySelector("[data-review]");
+      review.hidden = !line.review_url;
+      if (line.review_url) review.href = appUrl(line.review_url);
       const choice = choices.get(line.key);
       if (row.shoppingChoice !== choice) {
         renderChoices(row, choice);

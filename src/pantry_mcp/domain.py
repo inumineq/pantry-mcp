@@ -49,7 +49,7 @@ CONFIRM_WINDOW_DAYS: dict[LocationKind, int] = {
 # Grove mængder til consume_stock. Tal accepteres også.
 COARSE_AMOUNTS = {"all": 1.0, "half": 0.5, "tomt": 1.0, "halvt": 0.5, "brugt": 1.0}
 
-AUTO_CONFIRM_DAYS = 7  # ubesvarede antagelser bekræftes automatisk efter så mange dage
+AUTO_CONFIRM_DAYS = 7  # ubesvarede antagelser bekræftes efter så mange dage fra første spørgsmål
 MAX_QUESTIONS = 3       # maks. bekræftelsesspørgsmål ad gangen
 
 

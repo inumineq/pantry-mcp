@@ -96,6 +96,24 @@ def test_packs_against_grams_reserve_and_assume_one_pack(conn, frozen_now):
     assert_replay(conn)
 
 
+def test_register_uses_default_unit_when_ingredient_unit_is_missing(conn):
+    tomatoes = add(conn, "Hakkede tomater", 2, "skab", unit="dåse")
+    result = plan(conn, {"date": TUESDAY, "name": "Tomatsauce",
+                         "ingredients": [{"name": "hakkede tomater", "quantity": 1}]})
+    assert view(conn, tomatoes)["reserved"] == 1.0
+    assert result["meals"][0]["ingredients"][0]["unit"] == "stk"
+
+
+def test_register_uses_default_unit_for_missing_remainder_and_empty_unit(conn):
+    tomatoes = add(conn, "Hakkede tomater", 2, "skab", unit="dåse")
+    result = plan(conn, {"date": TUESDAY, "name": "Tomatsauce",
+                         "ingredients": [{"name": "hakkede tomater", "quantity": 3, "unit": ""}]})
+    assert view(conn, tomatoes)["reserved"] == 2.0
+    assert result["meals"][0]["missing"] == [
+        {"name": "hakkede tomater", "missing": 1.0, "unit": "stk", "uncertain": True}
+    ]
+
+
 def test_register_does_not_double_book(conn):
     eggs = add(conn, "Æg", 6, "køl")
     plan(conn, {"date": TUESDAY, "name": "Shakshuka", "ingredients": [{"name": "æg", "quantity": 4}]})
@@ -179,7 +197,7 @@ def test_materialize_draws_with_assumption_source_and_frees_reservation(conn, fr
     assert [a["status"] for a in assumptions(conn)] == ["pending", "pending"]
 
 
-def test_materialize_is_idempotent_day_by_day_and_auto_confirms_after_seven_days(conn, frozen_now, pantry):
+def test_materialize_is_idempotent_and_leaves_unasked_assumptions_pending(conn, frozen_now, pantry):
     plan(conn, SHAKSHUKA, BOLOGNESE)
     seen = []
     for day in range(0, 14):
@@ -195,13 +213,29 @@ def test_materialize_is_idempotent_day_by_day_and_auto_confirms_after_seven_days
     assert by_day[2][:3] == [4.0, 2, 0]          # onsdag: shakshuka er trukket fra én gang
     assert by_day[3][:3] == [4.0, 4, 0]          # torsdag: bolognese også
     assert by_day[8][:3] == [4.0, 4, 0]          # endnu ikke 7 døgn
-    assert by_day[9][:3] == [4.0, 4, 2]          # shakshukas antagelser er 7 døgn gamle
-    assert by_day[10][:3] == [4.0, 4, 4]
-    assert by_day[13] == by_day[10]              # intet sker bagefter
+    assert by_day[9][:3] == [4.0, 4, 0]          # ingen spørgsmål er vist endnu
+    assert by_day[10][:3] == [4.0, 4, 0]
+    assert by_day[13][:3] == [4.0, 4, 0]
     assert len({rest[3] for d, *rest in seen if d >= 3}) == 1  # ingen nye hændelser efter torsdag
     assert view(conn, pantry["beef"])["status"] == "consumed"
     assert view(conn, pantry["coconut"])["quantity"] == 300.0
     assert_replay(conn)
+
+
+def test_auto_confirmation_waits_seven_days_from_first_question(conn, frozen_now, pantry):
+    plan(conn, SHAKSHUKA)
+    at(frozen_now, 2)
+    meals.materialize_assumptions(conn)
+
+    at(frozen_now, 12)
+    assert meals.materialize_assumptions(conn)["auto_confirmed"] == 0
+    assert {a["status"] for a in assumptions(conn)} == {"pending"}
+
+    meals.get_pending_confirmations(conn)
+    asked_at = assumptions(conn)[0]["asked_at"]
+    at(frozen_now, 19)
+    assert meals.materialize_assumptions(conn)["auto_confirmed"] == 2
+    assert assumptions(conn)[0]["asked_at"] == asked_at
 
 
 def test_materialize_takes_only_what_is_left_and_the_question_says_so(conn, frozen_now, pantry):
@@ -255,6 +289,22 @@ def test_questions_are_capped_at_three(conn, frozen_now, pantry):
     at(frozen_now, 3)
     assert len(meals.get_pending_confirmations(conn, limit=10)["questions"]) == 3
     assert len(meals.get_pending_confirmations(conn, limit=1)["questions"]) == 1
+
+
+def test_unshown_questions_do_not_start_the_auto_confirmation_timer(conn, frozen_now, pantry):
+    plan(conn, SHAKSHUKA, BOLOGNESE)
+    at(frozen_now, 3)
+
+    result = meals.get_pending_confirmations(conn, limit=1)
+    asked = conn.execute("SELECT COUNT(*) FROM consumption_assumptions WHERE asked_at IS NOT NULL").fetchone()[0]
+    assert len(result["questions"]) == 1
+    assert result["remaining"] == 3
+    assert asked == 1
+
+    meals.get_pending_confirmations(conn, mark_asked=False)
+    asked_after_count = conn.execute(
+        "SELECT COUNT(*) FROM consumption_assumptions WHERE asked_at IS NOT NULL").fetchone()[0]
+    assert asked_after_count == 1
 
 
 def test_uncertain_units_are_flagged_in_the_question(conn, frozen_now):

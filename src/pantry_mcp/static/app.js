@@ -146,6 +146,10 @@
       const undos = targets.map((el) => setQuantity(el, `${fmt(quantity / 2)} ${unit}`));
       restore = () => undos.forEach((undo) => undo());
       text = `Halvt brugt: ${name}`;
+    } else if (kind === "minus-en") {
+      const undos = targets.map((el) => setQuantity(el, `${fmt(Math.max(0, quantity - 1))} ${unit}`));
+      restore = () => undos.forEach((undo) => undo());
+      text = `Brugt 1 ${unit}: ${name}`;
     } else {
       const undos = targets.map(leave);
       restore = () => undos.forEach((undo) => undo());
@@ -160,6 +164,9 @@
       try { result = await send(form, body); } catch { result = { ok: false, card: null }; }
       if (result.status === 401) return toLogin();
       const card = result.card;
+      const notice = card?.querySelector(".notice")?.textContent;
+      const warning = notice?.match(/(Underskud:.*|Advarsel:.*)/s)?.[0];
+      if (warning) toast(warning, { life: 6000 });
       const shown = targets.find((el) => el.classList.contains("item"));
       if (!result.ok || !card) {
         restore();

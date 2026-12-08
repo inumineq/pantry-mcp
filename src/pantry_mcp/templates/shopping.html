@@ -11,6 +11,7 @@
     <span class="mono" data-amount>{{ line.amount if line }}</span>
   </label>
   <button type="button" class="ghost" data-remove aria-label="Fjern linjen" {% if not line or line.kind != "free" %}hidden{% endif %}>{{ icon("close", 18) }}</button>
+  <a class="small" data-review href="{{ line.review_url if line and line.review_url else '#' }}" {% if not line or not line.review_url %}hidden{% endif %}>Tjek lager</a>
   <div class="choice" data-choice hidden>
     <p data-question></p>
     <div class="choices stacked" data-candidates></div>

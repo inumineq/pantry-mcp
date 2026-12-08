@@ -3,18 +3,19 @@
 Pantry er et program, du selv kører. Der er ingen fælles tjeneste og ingen konto. Dine data ligger
 i én SQLite-fil hos dig.
 
-Vælg den vej, der passer dig. Ingen af dem er påkrævet, og du kan skifte senere: data ligger i
-samme database.
+Vælg først, hvem der skal kunne nå Pantry. Alle veje bruger din egen database; du kan senere
+ændre adgangsvejen uden at flytte data.
 
-| Vej | Til hvem | Adgang fra |
+| Vej | Adgang | Privatlivsgrænse |
 | --- | --- | --- |
-| [A. Lokalt over stdio](#a-lokalt-over-stdio) | Én person, én computer | Claude Desktop og Claude Code på samme maskine |
-| [B. Docker Compose](#b-docker-compose-på-en-hjemmeserver) | Husstanden, en maskine der altid er tændt | Samme maskine, eller videre via C eller D |
-| [C. Med Tailscale](#c-med-tailscale) | Adgang fra telefon og andre enheder uden åbne porte | Enheder på dit tailnet |
-| [D. Bag egen reverse proxy](#d-bag-egen-reverse-proxy-med-https) | Dig, der allerede har et domæne og en proxy | Internettet via HTTPS |
+| [A. Lokalt over stdio](#a-lokalt-over-stdio) | Claude Desktop/Code på samme computer | Ingen netværksadgang; data bliver på computeren. |
+| [B. Docker Compose](#b-docker-compose-på-en-hjemmeserver) | Samme maskine (`127.0.0.1`); grundlag for C og D | Porten er kun lokal som standard. |
+| [C. Med Tailscale](#c-med-tailscale) | Telefoner og computere på dit tailnet | Kun tailnet-enheder kan nå serveren; ingen åbne internetporte. |
+| [D. Bag egen reverse proxy](#d-bag-egen-reverse-proxy-med-https) | Internet og claude.ai | Serveren er offentligt tilgængelig; brug login og HTTPS. |
 
-Vil du bruge Pantry fra claude.ai eller Claude-mobilappen, så kombinér B med C (Funnel) eller D,
-og følg [claude-ai.md](claude-ai.md). Pantry-appen til telefonen er beskrevet i [app.md](app.md).
+Vil du bruge Pantry fra claude.ai eller Claude-mobilappen, så kombinér B med offentlig HTTPS via
+Funnel eller D, og følg [claude-ai.md](claude-ai.md). Funnel er valgfrit. Pantry-appen til
+telefonen er beskrevet i [app.md](app.md).
 
 Alle env-variabler står i [configuration.md](configuration.md).
 
@@ -190,10 +191,49 @@ docker compose cp pantry:/data/backup.db ./pantry-$(date +%F).db
 docker compose exec pantry rm /data/backup.db
 ```
 
-(Tilføj `-f compose.tailscale.yaml` efter `docker compose` i Tailscale-varianten.)
+(I Tailscale-varianten bruges `-f deploy/compose.tailscale.yaml` i stedet for `-f deploy/compose.yaml`.)
 
-Gendan: stop Pantry, læg backupfilen ind som `pantry.db`, slet evt. `pantry.db-wal` og
-`pantry.db-shm`, og start igen.
+Gendan en manuel backup ved at stoppe Pantry, lægge backupfilen ind som `pantry.db`, slette evt.
+`pantry.db-wal` og `pantry.db-shm` og starte Pantry igen.
+
+### Valgfri automatisk backup i Docker
+
+Compose kan tage en SQLite-backup dagligt og beholde syv generationer. Backupfilerne ligger i
+`./deploy/backups` ved siden af Compose-projektet, ikke i datavolumet. Sidecaren bruger samme image
+som Pantry (fra 0.3.0). Kør kommandoerne fra repoets rod. Opret også backupmappen og giv containerens uid 10001 skriveret:
+
+```bash
+mkdir -p deploy/backups && sudo chown 10001 deploy/backups
+```
+
+Start backup-sidecaren sådan:
+
+```bash
+docker compose -f deploy/compose.yaml --profile backup up -d
+```
+
+I Tailscale-varianten bruges `-f deploy/compose.tailscale.yaml` i stedet for `-f deploy/compose.yaml`. Sæt eventuelt
+`PANTRY_BACKUP_PATH` til en mappe på en anden disk, `PANTRY_BACKUP_RETENTION` til antal generationer
+eller `PANTRY_BACKUP_INTERVAL` til sekunder mellem kopier. Sørg for, at backupmappen findes på en
+anden fysisk placering, eller kopier den videre til en anden maskine/cloudtjeneste; en mappe på
+samme disk beskytter ikke mod diskfejl. Backupfilen indeholder bearer-token og login-nøgle i klartekst.
+Kryptér den, før den lægges i skyen. Hvis en kopi slipper ud, kør `pantry-mcp revoke-all` og skift
+eventuelle adgangskoder. Test gendannelse jævnligt.
+
+Gendan en generation med Compose ved at stoppe Pantry og erstatte databasen. Tilpas filnavnet til
+den ønskede generation:
+
+```bash
+docker compose -f deploy/compose.yaml stop pantry
+docker compose -f deploy/compose.yaml run --rm --no-deps \
+  -v "${PANTRY_BACKUP_PATH:-./deploy/backups}:/backups:ro" --entrypoint python pantry \
+  -c "import pathlib, shutil; db=pathlib.Path('/data/pantry.db'); shutil.copy2('/backups/pantry-2026-12-08T00-00-00Z.db', db); [p.unlink(missing_ok=True) for p in (db.with_name(db.name+'-wal'), db.with_name(db.name+'-shm'))]"
+docker compose -f deploy/compose.yaml up -d pantry
+```
+
+Brug `-f deploy/compose.tailscale.yaml` i stedet for `-f deploy/compose.yaml` i hver kommando,
+hvis du bruger Tailscale.
+
 
 ## Opdatering
 
@@ -202,8 +242,9 @@ Tag backup først. Nye versioner opgraderer databasen automatisk ved start.
 - **uvx:** `uvx` genbruger en version, den allerede har hentet. Hent den nyeste med
   `uv cache clean pantry-mcp`, og genstart Claude. Vil du altid starte nyeste version, så skriv
   `"args": ["pantry-mcp@latest"]` i konfigurationen.
-- **Docker:** `docker compose pull && docker compose up -d`. Vil du styre opdateringer selv, så
-  sæt `PANTRY_VERSION` i `.env` til en fast version, fx `0.1.0`.
+- **Docker:** Sæt `PANTRY_VERSION` til den nye version i `deploy/.env` (eller hent den nye compose-fil),
+  og kør derefter `docker compose pull && docker compose up -d`. Vil du følge flydende opdateringer, så sæt
+  `PANTRY_VERSION=latest`; en fast version kan også vælges med `PANTRY_VERSION`.
 
 ## Eksport
 

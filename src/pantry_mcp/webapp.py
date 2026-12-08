@@ -258,7 +258,7 @@ def freshness(item: dict[str, Any]) -> dict[str, str]:
     """Farvekode og tekst: rød (udløbet), gul (under 3 dage), grå (ubekræftet), grøn."""
     days, approx = item["days_left"], "ca. " if item["best_before_estimated"] else ""
     if days is not None and days < 0:
-        return {"state": "expired", "label": f"Udløbet {short_date(item['best_before'])}"}
+        return {"state": "expired", "label": f"Udløbet {approx}{short_date(item['best_before'])}"}
     if days is not None and days < SOON_DAYS:
         words = {0: "i dag", 1: "i morgen"}.get(days, f"om {days} dage")
         return {"state": "soon", "label": f"Udløber {approx}{words}"}
@@ -442,7 +442,7 @@ def overview(request: Request, conn: Conn) -> HTMLResponse:
 
 
 def _pending_count(conn: sqlite3.Connection) -> int:
-    pending = meals.get_pending_confirmations(conn)
+    pending = meals.get_pending_confirmations(conn, mark_asked=False)
     return len(pending["questions"]) + pending["remaining"]
 
 
@@ -477,8 +477,19 @@ def item_page(request: Request, conn: Conn, item_id: int) -> HTMLResponse:
     return _page(request, "item.html", item=item, zone_id=zone_id, zones=stock.list_locations(conn))
 
 
+@router.post("/vare/{item_id}/dato", dependencies=writes)
+def item_best_before(request: Request, conn: Conn, item_id: int,
+                     best_before: Annotated[str, Form()] = "",
+                     clear_date: Annotated[str | None, Form()] = None) -> Response:
+    try:
+        stock.set_best_before(conn, item_id, "" if clear_date else best_before)
+    except PantryError as e:
+        return _page(request, "message.html", status=400, title="Datoen blev ikke ændret", message=str(e))
+    return _redirect(f"{PREFIX}/vare/{item_id}")
+
+
 def _item_action(request: Request, conn: sqlite3.Connection, item_id: int, action: Any) -> Response:
-    """Fælles for brugt/halvt/flyt/kassér: HTMX får det opdaterede kort, ellers tilbage til zonen."""
+    """Fælles for brugt/halvt/−1/flyt/kassér: HTMX får kortet, ellers går brugeren tilbage til zonen."""
     try:
         before = stock.stock_view(conn, item_id)
     except PantryError as e:
@@ -502,8 +513,9 @@ def _item_action(request: Request, conn: sqlite3.Connection, item_id: int, actio
 @router.post("/vare/{item_id}/brugt", dependencies=writes)
 def item_used(request: Request, conn: Conn, item_id: int) -> Response:
     def act() -> str:
-        stock.consume_stock(conn, item_id, "brugt", source=SRC)
-        return "Markeret som brugt."
+        result = stock.consume_stock(conn, item_id, "brugt", source=SRC)
+        message = result.get("message")
+        return f"Markeret som brugt. {message}" if message else "Markeret som brugt."
     return _item_action(request, conn, item_id, act)
 
 
@@ -511,7 +523,17 @@ def item_used(request: Request, conn: Conn, item_id: int) -> Response:
 def item_half(request: Request, conn: Conn, item_id: int) -> Response:
     def act() -> str:
         result = stock.consume_stock(conn, item_id, "halvt", source=SRC)
-        return f"Brugt {num(result['consumed'])}."
+        message = f"Brugt {num(result['consumed'])}."
+        return f"{message} {result['message']}" if result.get("message") else message
+    return _item_action(request, conn, item_id, act)
+
+
+@router.post("/vare/{item_id}/minus-en", dependencies=writes)
+def item_minus_one(request: Request, conn: Conn, item_id: int) -> Response:
+    def act() -> str:
+        result = stock.consume_stock(conn, item_id, 1, source=SRC)
+        message = f"Brugt {num(result['consumed'])} {result['items'][0]['unit']}."
+        return f"{message} {result['message']}" if result.get("message") else message
     return _item_action(request, conn, item_id, act)
 
 
@@ -703,8 +725,15 @@ def _shopping_state(conn: sqlite3.Connection) -> dict[str, Any]:
         note = row["preferred_store"] or ""
         if row["uncertain"]:
             note = "Der ligger også noget i en anden enhed, som ikke er talt med."
+        if row["unconfirmed"]:
+            note = "Tjek først: ubekræftet lager tæller med. " + note
+        locations = {item["location_id"] for item in row["unconfirmed"]}
+        review_url = "optaelling" if len(locations) > 1 else (
+            f"optaelling/{next(iter(locations))}" if locations else None
+        )
         lines.append({"key": row["key"], "kind": "baseline", "title": row["name"], "amount": amount,
                       "checked": row["checked"], "note": note,
+                      "review_url": review_url,
                       "copy": f"{row['search_term'] or row['name']}: {amount}"})
     lines.extend({"key": row["key"], "kind": "free", "title": row["text"], "amount": "",
                   "checked": row["checked"], "note": "Fra assistenten" if row["added_by"] == "mcp" else "",

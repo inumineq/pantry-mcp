@@ -110,6 +110,8 @@ def test_ticked_items_go_on_stock_in_their_zone_with_a_baseline(conn):
                              ("Letmælk", "fridge", 2.0, "stk")]
     assert _baselines(conn) == [("Frosne ærter", 1.0, "pose"), ("Hakkede tomater", 2.0, "dåse"),
                                 ("Letmælk", 1.0, "stk")]
+    estimated = {item["product"]: item["best_before_estimated"] for item in stock.list_stock(conn)}
+    assert estimated == {"Frosne ærter": True, "Hakkede tomater": False, "Letmælk": True}
     sources = conn.execute("SELECT type, source FROM stock_events").fetchall()
     assert [tuple(r) for r in sources] == [("added", "app")] * 3
 

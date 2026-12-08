@@ -54,7 +54,7 @@ def _days(n: int) -> str:
 
 def summary(ctx: Context) -> dict[str, Any]:
     conn = ctx.conn
-    pending = meals.get_pending_confirmations(conn)  # kører materialize_assumptions
+    pending = meals.get_pending_confirmations(conn, mark_asked=False)
     items = stock.list_stock(conn)
     return {
         "zones": [{"name": z["name"], "kind": z["kind"], "items": z["items"]} for z in stock.list_locations(conn)],

@@ -81,7 +81,7 @@ def register(server: MCPServer, ctx: Context) -> None:
         Tjek get_pending_confirmations, når samtalen handler om mad, madplan, indkøb eller lageret,
         og stil spørgsmålene kort og naturligt. Svar med confirm_consumption. Dyre og letfordærvelige
         varer kommer først; der spørges aldrig om salt, olie og lignende. Ubesvarede antagelser
-        bekræftes automatisk efter 7 dage."""
+        bekræftes automatisk 7 dage efter, at spørgsmålet først blev vist."""
         return ok(**meal_plan.get_pending_confirmations(conn, limit))
 
     @server.tool()

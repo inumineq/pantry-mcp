@@ -28,8 +28,19 @@ from pantry_mcp.domain import (
 from pantry_mcp.services.matching import candidates, match_tiers, resolve_product
 from pantry_mcp.services.tx import transaction
 
-FREEZER_SHELF_LIFE_DAYS = 90  # holdbarhed, når en vare fryses ned
-THAWED_SHELF_LIFE_DAYS = 2    # holdbarhed, når en vare tages ud af fryseren
+# Bevidst brede skøn, så en dato ikke fremstår som en produktspecifik garanti.
+FREEZER_SHELF_LIFE_DAYS = 90
+THAWED_SHELF_LIFE_DAYS = 2
+DEFAULT_SHELF_LIFE_DAYS: dict[LocationKind, int] = {
+    LocationKind.FRIDGE: 7,
+    LocationKind.FREEZER: FREEZER_SHELF_LIFE_DAYS,
+    LocationKind.PANTRY: 180,
+}
+
+CATEGORY_SHELF_LIFE_DAYS: dict[str, int | None] = {
+    "mejeri": 21, "kød": 5, "pålæg": 7, "fisk": 3, "frugt og grønt": 7,
+    "brød": 7, "frost": FREEZER_SHELF_LIFE_DAYS, "kolonial": None, "husholdning": None, "drikkevarer": 30,
+}
 
 LABEL_LETTERS: dict[LocationKind, str] = {
     LocationKind.FREEZER: "F",
@@ -195,8 +206,8 @@ def add_stock(
     source_ref?, ean?, category?, label?, note?, product_id?}`.
 
     Ukendte produkter oprettes. Med `product_id` bruges det produkt uden navneopslag, fordi to
-    produkter godt kan hedde det samme. Uden `best_before` bruges produktets standardholdbarhed som estimat;
-    findes den ikke, forbliver feltet tomt. `label=True` giver en kode som `F-001`. `ref_source`
+    produkter godt kan hedde det samme. Uden `best_before` bruges produktets eller zonens
+    standardholdbarhed som estimat. `label=True` giver en kode som `F-001`. `ref_source`
     (fx "handle:nemlig") er præfikset for butiksreferencer; uden den bruges `source`.
     """
     if not items:
@@ -231,16 +242,31 @@ def consume_stock(
             pool, wanted = items[:1], _q(items[0]["quantity"] * fraction)
         else:
             pool, wanted = items, number
-        remaining, touched = wanted, []
+        remaining, touched, reserved_consumed = wanted, [], 0.0
         for item in pool:
             if remaining <= _EPS:
                 break
-            take = min(float(item["quantity"]), remaining)
+            quantity = float(item["quantity"])
+            take = min(quantity, remaining)
+            available = max(quantity - float(stock_view(conn, item["id"])["reserved"]), 0.0)
+            reserved_consumed += min(take, max(take - available, 0.0))
             _set_quantity(conn, item, item["quantity"] - take, EventType.CONSUMED, source=source, actor=actor)
             remaining = _q(remaining - take)
             touched.append(item["id"])
         views = [stock_view(conn, i) for i in touched]
-    return {"items": views, "consumed": _q(wanted - remaining), "shortfall": remaining, "dry_run": dry_run}
+    result = {"items": views, "consumed": _q(wanted - remaining), "shortfall": remaining,
+              "reserved_consumed": _q(reserved_consumed), "dry_run": dry_run}
+    warnings = []
+    if result["shortfall"] > _EPS:
+        unit = views[0]["unit"] if views else items[0]["unit"]
+        warnings.append(f"Underskud: der manglede {_quantity_text(result['shortfall'])} {unit}.")
+    if result["reserved_consumed"] > _EPS:
+        unit = views[0]["unit"]
+        quantity = _quantity_text(result["reserved_consumed"])
+        warnings.append(f"Advarsel: {quantity} {unit} reserveret til madplanen blev brugt.")
+    if warnings:
+        result["message"] = " ".join(warnings)
+    return result
 
 
 def adjust_stock(
@@ -274,6 +300,21 @@ def adjust_stock(
                       reason=None if _q(quantity - item["quantity"]) else "bekræftet")
         views = [stock_view(conn, item["id"])]
     return {"items": views, "dry_run": dry_run}
+
+
+def set_best_before(
+    conn: sqlite3.Connection, stock_item_id: int, value: str | None, *, dry_run: bool = False
+) -> dict[str, Any]:
+    """Ret en vares dato; en tom værdi fjerner datoen."""
+    best_before = _parse_date(value) if value and value.strip() else None
+    with transaction(conn, dry_run=dry_run):
+        row = conn.execute("SELECT id FROM stock_items WHERE id = ? AND status = 'active'", (stock_item_id,)).fetchone()
+        if row is None:
+            raise PantryError("Varen er ikke længere på lager.")
+        conn.execute("UPDATE stock_items SET best_before = ?, best_before_estimated = 0 WHERE id = ?",
+                     (best_before, stock_item_id))
+        item = stock_view(conn, stock_item_id)
+    return {**item, "dry_run": dry_run}
 
 
 def move_stock(
@@ -369,6 +410,10 @@ def discard_stock(
 def _q(x: float) -> float:
     """Afrund mængder, så flydende tal ikke efterlader 0.30000000000000004."""
     return round(float(x), 6) + 0.0
+
+
+def _quantity_text(x: float) -> str:
+    return f"{_q(x):g}".replace(".", ",")
 
 
 def _now() -> str:
@@ -557,7 +602,18 @@ def _add_one(conn: sqlite3.Connection, item: dict[str, Any], *, source: str, act
         best_before = (clock.today() + timedelta(days=product["default_shelf_life_days"])).isoformat()
         estimated = 1
     else:
-        best_before, estimated = None, 0
+        category = str(product["category"] or "").casefold()
+        kind = LocationKind(loc["kind"])
+        if kind is LocationKind.FREEZER:
+            days = FREEZER_SHELF_LIFE_DAYS
+        elif kind is LocationKind.FRIDGE and category in CATEGORY_SHELF_LIFE_DAYS:
+            days = CATEGORY_SHELF_LIFE_DAYS[category]
+        elif category in CATEGORY_SHELF_LIFE_DAYS and CATEGORY_SHELF_LIFE_DAYS[category] is None:
+            days = None
+        else:
+            days = DEFAULT_SHELF_LIFE_DAYS.get(kind)
+        best_before = (clock.today() + timedelta(days=days)).isoformat() if days else None
+        estimated = int(days is not None)
     now = _now()
     label = _next_label(conn, loc["kind"]) if item.get("label") else None
     stock_id = conn.execute(

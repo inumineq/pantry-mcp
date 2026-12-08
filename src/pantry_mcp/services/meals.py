@@ -10,7 +10,8 @@ Livsforløb:
   datoer gemmes kun én gang, så et gentaget kald ikke trækker forbruget fra to gange.
 - `materialize_assumptions` tager planlagte retter med `date < today`, trækker fra og opretter
   `consumption_assumptions` (`pending`). Retten får status `cooked`; det frigiver reservationen og
-  gør funktionen idempotent. Antagelser, der har ventet `AUTO_CONFIRM_DAYS`, bliver `confirmed`.
+  gør funktionen idempotent. Antagelser, hvis spørgsmål har været vist i `AUTO_CONFIRM_DAYS`, bliver
+  `confirmed`.
 - `get_pending_confirmations` laver højst `MAX_QUESTIONS` spørgsmål, ét pr. ret og produkt.
 - `confirm_consumption` bekræfter, retter (via `adjust_stock`, hændelsestype `adjusted`) eller
   afviser. `mark_meal(..., "skipped")` ruller rettens antagelser tilbage.
@@ -68,7 +69,7 @@ def register_meal_plan(
 
     Reservationen tager kun det ledige (`available`) og fordeler sig over flere varer, hvis det
     kræves. Det, der ikke kan reserveres, står i rettens `missing`. Basisvarer og ingredienser uden
-    mængde gemmes uden reservation.
+    mængde gemmes uden reservation. Mangler en ingrediens enhed, bruges `stk`.
 
     Idempotent: findes en plan med samme titel og datoer, som har en ret, der ikke er sprunget over,
     gemmes intet. Svaret er den gemte plan med `already_registered=True` og en `message`.
@@ -112,12 +113,12 @@ def register_meal_plan(
 
 def _reserve(conn: sqlite3.Connection, meal_id: int, ing: dict[str, Any]) -> None:
     """Skriv rækkerne for én ingrediens: en pr. reserveret vare og en uden vare for det, der mangler."""
-    name, quantity, unit = ing["name"], ing.get("quantity"), ing.get("unit")
+    name, quantity, unit = ing["name"], ing.get("quantity"), (ing.get("unit") or "").strip() or "stk"
     product_id, items, _ = find_stock(conn, name)
     insert = ("INSERT INTO meal_ingredients (meal_id, product_id, name, planned_quantity, unit, stock_item_id)"
               " VALUES (?, ?, ?, ?, ?, ?)")
     if is_staple(name) or quantity is None:
-        conn.execute(insert, (meal_id, product_id, name, quantity or 0, unit or "stk", None))
+        conn.execute(insert, (meal_id, product_id, name, quantity or 0, unit, None))
         return
     takes, taken, _ = draw(items, quantity, unit, field="available")
     for item, amount in takes:
@@ -127,7 +128,7 @@ def _reserve(conn: sqlite3.Connection, meal_id: int, ing: dict[str, Any]) -> Non
         conn.execute(insert, (meal_id, product_id, name, amount, row_unit, item["id"]))
     short = q(quantity - taken)
     if short > _EPS:
-        conn.execute(insert, (meal_id, product_id, name, short, unit or "stk", None))
+        conn.execute(insert, (meal_id, product_id, name, short, unit, None))
 
 
 def _missing(conn: sqlite3.Connection, meal_id: int) -> list[dict[str, Any]]:
@@ -185,7 +186,8 @@ def materialize_assumptions(conn: sqlite3.Connection) -> dict[str, int]:
     """Antag forbruget for passerede retter og autobekræft gamle antagelser. Idempotent.
 
     Planlagte retter med `date < today` trækkes fra og får status `cooked`, så de aldrig trækkes
-    igen. Ubesvarede antagelser ældre end `AUTO_CONFIRM_DAYS` bliver `confirmed`.
+    igen. Ubesvarede antagelser, hvis spørgsmål blev vist for mindst `AUTO_CONFIRM_DAYS` siden,
+    bliver `confirmed`.
     """
     today = clock.today().isoformat()
     with transaction(conn):
@@ -193,8 +195,8 @@ def materialize_assumptions(conn: sqlite3.Connection) -> dict[str, int]:
                            (today,)).fetchall()
         created = sum(_assume_meal(conn, r["id"]) for r in due)
         cutoff = clock.now() - timedelta(days=AUTO_CONFIRM_DAYS)
-        pending = conn.execute("SELECT id, created_at FROM consumption_assumptions WHERE status = 'pending'").fetchall()
-        old = [r["id"] for r in pending if datetime.fromisoformat(r["created_at"]) <= cutoff]
+        pending = conn.execute("SELECT id, asked_at FROM consumption_assumptions WHERE status = 'pending'").fetchall()
+        old = [r["id"] for r in pending if r["asked_at"] and datetime.fromisoformat(r["asked_at"]) <= cutoff]
         for aid in old:
             conn.execute("UPDATE consumption_assumptions SET status = 'confirmed', resolved_at = ? WHERE id = ?",
                          (clock.iso(clock.now()), aid))
@@ -228,7 +230,8 @@ def _candidates(conn: sqlite3.Connection, row: sqlite3.Row) -> list[dict[str, An
     return reserved + [i for i in items if i["id"] != row["stock_item_id"]]
 
 
-def get_pending_confirmations(conn: sqlite3.Connection, limit: int = MAX_QUESTIONS) -> dict[str, Any]:
+def get_pending_confirmations(conn: sqlite3.Connection, limit: int = MAX_QUESTIONS, *,
+                              mark_asked: bool = True) -> dict[str, Any]:
     """De vigtigste ubesvarede antagelser som færdige spørgsmål på dansk, højst `limit`.
 
     Ét spørgsmål pr. ret og produkt. Dyre varer (kød, fisk, ost) og letfordærvelige (køl, kort
@@ -239,12 +242,13 @@ def get_pending_confirmations(conn: sqlite3.Connection, limit: int = MAX_QUESTIO
     groups = [g for g in _groups(conn, "a.status = 'pending'") if not is_staple(g["ingredient"])]
     groups.sort(key=_priority)
     chosen = groups[:limit]
-    now = clock.iso(clock.now())
-    with transaction(conn):
-        for g in chosen:
-            for aid in g["assumption_ids"]:
-                conn.execute("UPDATE consumption_assumptions SET asked_at = COALESCE(asked_at, ?) WHERE id = ?",
-                             (now, aid))
+    if mark_asked:
+        now = clock.iso(clock.now())
+        with transaction(conn):
+            for g in chosen:
+                for aid in g["assumption_ids"]:
+                    conn.execute("UPDATE consumption_assumptions SET asked_at = COALESCE(asked_at, ?) WHERE id = ?",
+                                 (now, aid))
     questions = [{k: v for k, v in g.items() if not k.startswith("_")} for g in chosen]
     return {"questions": questions, "remaining": len(groups) - len(chosen)}
 

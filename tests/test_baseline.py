@@ -102,6 +102,33 @@ def test_suggestion_is_baseline_minus_available(conn):
     assert (s["search_term"], s["preferred_store"]) == ("letmælk øko", "butik")
 
 
+def test_unconfirmed_stock_still_counts_and_is_exposed_for_review(conn):
+    item = add(conn, "Letmælk", 1, unit="l")
+    manage(conn, "add", name="Letmælk", min_quantity=3, unit="l")
+    conn.execute("UPDATE stock_items SET last_confirmed_at = '2000-01-01T00:00:00+00:00' WHERE id = ?",
+                 (item["id"],))
+
+    s = suggestions(conn)["Letmælk"]
+
+    assert (s["have"], s["missing"]) == (1, 2)
+    assert s["unconfirmed"][0] == {"stock_item_id": item["id"], "quantity": 1, "unit": "l",
+                                   "location": "Køleskab", "location_id": 1}
+
+
+def test_unconfirmed_stock_in_other_unit_is_not_exposed_as_counted(conn):
+    add(conn, "Letmælk", 1, unit="stk")
+    manage(conn, "add", name="Letmælk", min_quantity=2, unit="l")
+    item_id = conn.execute("SELECT id FROM stock_items").fetchone()[0]
+    conn.execute("UPDATE stock_items SET last_confirmed_at = '2000-01-01T00:00:00+00:00' WHERE id = ?",
+                 (item_id,))
+
+    s = suggestions(conn)["Letmælk"]
+
+    assert s["have"] == 0
+    assert s["unconfirmed"] == []
+    assert s["uncertain"] is True
+
+
 def test_no_suggestion_when_baseline_is_met(conn):
     add(conn, "Letmælk", 3, unit="l")
     manage(conn, "add", name="Letmælk", min_quantity=2, unit="l")
@@ -223,11 +250,14 @@ async def call(server, tool, **args):
 
 
 async def test_tools_manage_baseline_and_suggestions(server, conn):
-    add(conn, "Letmælk", 1, unit="l")
+    item = add(conn, "Letmælk", 1, unit="l")
     added = await call(server, "manage_baseline", action="add", name="Letmælk", min_quantity=2, unit="l")
     assert added["status"] == "ok"
+    conn.execute("UPDATE stock_items SET last_confirmed_at = '2000-01-01T00:00:00+00:00' WHERE id = ?",
+                 (item["id"],))
     result = await call(server, "get_shopping_suggestions")
     assert [(s["name"], s["missing"]) for s in result["suggestions"]] == [("Letmælk", 1)]
+    assert result["suggestions"][0]["unconfirmed"][0]["stock_item_id"] == item["id"]
 
     dup = await call(server, "manage_baseline", action="add", name="Letmælk", min_quantity=2, unit="l")
     assert dup["status"] == "error"

@@ -102,6 +102,29 @@ def test_zone_groups_by_category_with_colour_codes(client):
     assert "state-expired" in text
 
 
+def test_an_estimated_best_before_can_be_corrected(client):
+    conn = conn_of(client)
+    item = stock.add_stock(conn, [{"name": "Letmælk", "quantity": 1, "location": "køl"}], source="app")["items"][0]
+    page = client.get(f"/app/vare/{item['id']}", headers=AUTH).text
+    assert "Datoen er et estimat" in page
+    response = client.post(f"/app/vare/{item['id']}/dato", data={"best_before": "2026-12-11"}, headers=SAME,
+                           follow_redirects=False)
+    assert response.status_code == 303, response.text
+    updated = stock.stock_view(conn, item["id"])
+    assert (updated["best_before"], updated["best_before_estimated"]) == ("2026-12-11", False)
+
+
+def test_clear_date_button_removes_date_through_http_route(client):
+    conn = conn_of(client)
+    item = stock.add_stock(conn, [{"name": "Vare med dato", "quantity": 1, "location": "køl",
+                                   "best_before": "2026-12-20"}], source="app")["items"][0]
+    response = client.post(f"/app/vare/{item['id']}/dato",
+                           data={"best_before": "2026-12-20", "clear_date": "1"}, headers=SAME,
+                           follow_redirects=False)
+    assert response.status_code == 303, response.text
+    assert stock.stock_view(conn, item["id"])["best_before"] is None
+
+
 @pytest.mark.parametrize("item,expected", [
     ({"days_left": -1, "best_before": "2026-12-06", "best_before_estimated": False, "unconfirmed": True}, "expired"),
     ({"days_left": 2, "best_before": "2026-12-09", "best_before_estimated": True, "unconfirmed": False}, "soon"),
@@ -134,6 +157,85 @@ def test_used_on_a_freezer_item_draws_it_and_logs_source_app(client):
     assert (last["type"], last["delta"], last["source"]) == ("consumed", -6.0, "app")
     assert stock.replay_quantity(conn, bolognese["id"]) == 0.0
     assert "Bolognese" not in client.get("/app/zone/2", headers=AUTH).text
+
+
+def test_used_warns_when_it_takes_reserved_stock(client):
+    conn = conn_of(client)
+    item = stock.add_stock(conn, [{"name": "Oksekød", "quantity": 1, "unit": "pakke", "location": "køl"}],
+                          source="mcp")["items"][0]
+    today = clock.today().isoformat()
+    conn.execute("INSERT INTO meal_plans (title, start_date, end_date, source, created_at)"
+                 " VALUES ('Uge', ?, ?, 'chat', 'x')", (today, today))
+    meal = conn.execute("INSERT INTO meals (meal_plan_id, date, name, status)"
+                        " VALUES (1, ?, 'Aftensmad', 'planned')", (today,)).lastrowid
+    conn.execute("INSERT INTO meal_ingredients (meal_id, name, planned_quantity, unit, stock_item_id)"
+                 " VALUES (?, 'oksekød', 1, 'pakke', ?)", (meal, item["id"]))
+
+    resp = client.post(f"/app/vare/{item['id']}/brugt", headers={**SAME, "HX-Request": "true"})
+
+    assert 'class="notice"' in resp.text
+    assert "Markeret som brugt." in resp.text
+    assert "Advarsel: 1 pakke reserveret til madplanen blev brugt." in resp.text
+
+
+def test_minus_one_consumes_one_unit_and_warns_when_reserved(client):
+    conn = conn_of(client)
+    item = stock.add_stock(conn, [{"name": "Oksekød", "quantity": 3, "unit": "pakke", "location": "køl"}],
+                           source="mcp")["items"][0]
+    today = clock.today().isoformat()
+    conn.execute("INSERT INTO meal_plans (title, start_date, end_date, source, created_at)"
+                 " VALUES ('Uge', ?, ?, 'chat', 'x')", (today, today))
+    meal = conn.execute("INSERT INTO meals (meal_plan_id, date, name, status)"
+                        " VALUES (1, ?, 'Aftensmad', 'planned')", (today,)).lastrowid
+    conn.execute("INSERT INTO meal_ingredients (meal_id, name, planned_quantity, unit, stock_item_id)"
+                 " VALUES (?, 'oksekød', 3, 'pakke', ?)", (meal, item["id"]))
+
+    resp = client.post(f"/app/vare/{item['id']}/minus-en", headers={**SAME, "HX-Request": "true"})
+
+    assert "Brugt 1 pakke." in resp.text
+    assert "Advarsel: 1 pakke reserveret til madplanen blev brugt." in resp.text
+    assert stock.stock_view(conn, item["id"])["quantity"] == 2.0
+
+
+def test_minus_one_consuming_last_unit_returns_done_card(client):
+    conn = conn_of(client)
+    item = stock.add_stock(conn, [{"name": "Ærter", "quantity": 1, "unit": "pose", "location": "fryser"}],
+                           source="mcp")["items"][0]
+
+    resp = client.post(f"/app/vare/{item['id']}/minus-en", headers={**SAME, "HX-Request": "true"})
+
+    assert 'class="item done"' in resp.text
+    assert "Brugt 1 pose." in resp.text
+    assert stock.stock_view(conn, item["id"])["status"] == "consumed"
+
+
+def test_minus_one_is_hidden_for_weight_units(client):
+    conn = conn_of(client)
+    item = stock.add_stock(conn, [{"name": "Mel", "quantity": 1000, "unit": "g", "location": "skab"}],
+                           source="mcp")["items"][0]
+    location_id = conn.execute("SELECT id FROM locations WHERE kind = 'pantry'").fetchone()[0]
+    zone = client.get(f"/app/zone/{location_id}", headers=AUTH)
+    assert "minus-en" not in zone.text
+    detail = client.get(f"/app/vare/{item['id']}", headers=AUTH)
+    assert "minus-en" not in detail.text
+
+
+def test_unpack_does_not_start_scanner_automatically(client):
+    response = client.get("/app/udpak/vare", headers=AUTH)
+    assert response.status_code == 200
+    assert "data-scan-auto" not in response.text
+
+
+def test_minus_one_reports_shortfall_when_less_than_one_unit(client):
+    conn = conn_of(client)
+    item = stock.add_stock(conn, [{"name": "Ærter", "quantity": 0.5, "unit": "pose", "location": "fryser"}],
+                           source="mcp")["items"][0]
+
+    resp = client.post(f"/app/vare/{item['id']}/minus-en", headers={**SAME, "HX-Request": "true"})
+
+    assert "Brugt 0,5 pose." in resp.text
+    assert "Underskud: der manglede 0,5 pose." in resp.text
+    assert stock.stock_view(conn, item["id"])["status"] == "consumed"
 
 
 def test_actions_without_htmx_redirect_back_to_the_zone(client):
@@ -173,7 +275,7 @@ def test_item_page_gathers_every_action_for_the_sheet(client):
     assert resp.status_code == 200
     body = resp.text.split("data-sheet-body")[1]  # det, appen viser i arket
     assert "Bolognese" in body and "6 portion" in body and bolognese["label_code"] in body
-    for action in ("brugt", "halvt", "flyt", "kasser"):
+    for action in ("brugt", "halvt", "minus-en", "flyt", "kasser"):
         assert f'action="/app/vare/{bolognese["id"]}/{action}"' in body
     assert 'name="to_location" value="1"' in body and 'name="to_location" value="2"' not in body  # ikke egen zone
     assert all(f'value="{reason}"' in body for reason in webapp.DISCARD_REASONS)
@@ -732,6 +834,51 @@ def test_shopping_list_has_checkboxes_and_copy_text(client):
     assert "2 dåse" in text
     assert "data-copy-text" in text
     assert "Kopiér liste" in text
+
+
+def test_shopping_list_marks_unconfirmed_stock_and_links_to_counting(client):
+    conn = conn_of(client)
+    item = stock.add_stock(conn, [{"name": "Letmælk", "quantity": 1, "unit": "l", "location": "Køleskab"}],
+                           source="import")["items"][0]
+    location_id = conn.execute("SELECT location_id FROM stock_items WHERE id = ?", (item["id"],)).fetchone()[0]
+    baseline.manage_baseline(conn, "add", name="Letmælk", min_quantity=3, unit="l")
+    conn.execute("UPDATE stock_items SET last_confirmed_at = '2000-01-01T00:00:00+00:00' WHERE id = ?",
+                 (item["id"],))
+
+    response = client.get("/app/indkoeb", headers=AUTH)
+
+    assert "Tjek først: ubekræftet lager tæller med." in response.text
+    assert f'href="optaelling/{location_id}"' in response.text
+
+
+def test_shopping_list_links_to_all_zones_for_unconfirmed_stock(client):
+    conn = conn_of(client)
+    stock.add_stock(conn, [{"name": "Letmælk", "quantity": 1, "unit": "l", "location": "Køleskab"}],
+                    source="import")
+    stock.add_stock(conn, [{"name": "Letmælk", "quantity": 1, "unit": "l", "location": "Skab"}],
+                    source="import")
+    baseline.manage_baseline(conn, "add", name="Letmælk", min_quantity=3, unit="l")
+    conn.execute("UPDATE stock_items SET last_confirmed_at = '2000-01-01T00:00:00+00:00'")
+
+    response = client.get("/app/indkoeb", headers=AUTH)
+
+    assert 'href="optaelling"' in response.text
+
+
+def test_shopping_warning_preserves_uncertain_note(client):
+    conn = conn_of(client)
+    stock.add_stock(conn, [{"name": "Letmælk", "quantity": 1, "unit": "stk", "location": "Køleskab"}],
+                           source="import")["items"][0]
+    item = stock.add_stock(conn, [{"name": "Letmælk", "quantity": 1, "unit": "l", "location": "Køleskab"}],
+                           source="import")["items"][0]
+    baseline.manage_baseline(conn, "add", name="Letmælk", min_quantity=3, unit="l")
+    conn.execute("UPDATE stock_items SET last_confirmed_at = '2000-01-01T00:00:00+00:00' WHERE id = ?",
+                 (item["id"],))
+
+    response = client.get("/app/indkoeb", headers=AUTH)
+
+    assert "Tjek først" in response.text
+    assert "anden enhed, som ikke er talt med" in response.text
 
 
 def test_confirm_yes_resolves_the_question(client):
