@@ -68,7 +68,7 @@ def register_meal_plan(
 
     Reservationen tager kun det ledige (`available`) og fordeler sig over flere varer, hvis det
     kræves. Det, der ikke kan reserveres, står i rettens `missing`. Basisvarer og ingredienser uden
-    mængde gemmes uden reservation.
+    mængde gemmes uden reservation. Mangler en ingrediens enhed, bruges `stk`.
 
     Idempotent: findes en plan med samme titel og datoer, som har en ret, der ikke er sprunget over,
     gemmes intet. Svaret er den gemte plan med `already_registered=True` og en `message`.
@@ -117,7 +117,7 @@ def _reserve(conn: sqlite3.Connection, meal_id: int, ing: dict[str, Any]) -> Non
     insert = ("INSERT INTO meal_ingredients (meal_id, product_id, name, planned_quantity, unit, stock_item_id)"
               " VALUES (?, ?, ?, ?, ?, ?)")
     if is_staple(name) or quantity is None:
-        conn.execute(insert, (meal_id, product_id, name, quantity or 0, unit or "stk", None))
+        conn.execute(insert, (meal_id, product_id, name, quantity or 0, unit, None))
         return
     takes, taken, _ = draw(items, quantity, unit, field="available")
     for item, amount in takes:

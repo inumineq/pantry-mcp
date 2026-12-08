@@ -104,6 +104,16 @@ def test_register_uses_default_unit_when_ingredient_unit_is_missing(conn):
     assert result["meals"][0]["ingredients"][0]["unit"] == "stk"
 
 
+def test_register_uses_default_unit_for_missing_remainder_and_empty_unit(conn):
+    tomatoes = add(conn, "Hakkede tomater", 2, "skab", unit="dåse")
+    result = plan(conn, {"date": TUESDAY, "name": "Tomatsauce",
+                         "ingredients": [{"name": "hakkede tomater", "quantity": 3, "unit": ""}]})
+    assert view(conn, tomatoes)["reserved"] == 2.0
+    assert result["meals"][0]["missing"] == [
+        {"name": "hakkede tomater", "missing": 1.0, "unit": "stk", "uncertain": True}
+    ]
+
+
 def test_register_does_not_double_book(conn):
     eggs = add(conn, "Æg", 6, "køl")
     plan(conn, {"date": TUESDAY, "name": "Shakshuka", "ingredients": [{"name": "æg", "quantity": 4}]})
