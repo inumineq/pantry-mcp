@@ -193,6 +193,34 @@ docker compose exec pantry rm /data/backup.db
 
 (Tilføj `-f compose.tailscale.yaml` efter `docker compose` i Tailscale-varianten.)
 
+### Valgfri automatisk backup i Docker
+
+Compose kan tage en SQLite-backup dagligt og beholde syv generationer. Backupfilerne ligger i
+`./backups` ved siden af Compose-projektet, ikke i datavolumet. Start backup-sidecaren sådan:
+
+```bash
+docker compose --profile backup up -d
+```
+
+I Tailscale-varianten tilføjes `-f compose.tailscale.yaml`. Sæt eventuelt
+`PANTRY_BACKUP_PATH` til en mappe på en anden disk, `PANTRY_BACKUP_RETENTION` til antal generationer
+eller `PANTRY_BACKUP_INTERVAL` til sekunder mellem kopier. Sørg for, at backupmappen findes på en
+anden fysisk placering, eller kopier den videre til en anden maskine/cloudtjeneste; en mappe på
+samme disk beskytter ikke mod diskfejl. Test gendannelse jævnligt.
+
+Gendan en generation med Compose ved at stoppe Pantry og erstatte databasen. Tilpas filnavnet til
+den ønskede generation:
+
+```bash
+docker compose stop pantry
+docker compose run --rm --no-deps \
+  -v "${PANTRY_BACKUP_PATH:-./backups}:/backups:ro" --entrypoint python pantry \
+  -c "import pathlib, shutil; db=pathlib.Path('/data/pantry.db'); shutil.copy2('/backups/pantry-2026-12-08T00-00-00Z.db', db); [p.unlink(missing_ok=True) for p in (db.with_name(db.name+'-wal'), db.with_name(db.name+'-shm'))]"
+docker compose up -d pantry
+```
+
+Tilføj `-f compose.tailscale.yaml` til hver `docker compose`-kommando, hvis du bruger Tailscale.
+
 Gendan: stop Pantry, læg backupfilen ind som `pantry.db`, slet evt. `pantry.db-wal` og
 `pantry.db-shm`, og start igen.
 
@@ -203,8 +231,9 @@ Tag backup først. Nye versioner opgraderer databasen automatisk ved start.
 - **uvx:** `uvx` genbruger en version, den allerede har hentet. Hent den nyeste med
   `uv cache clean pantry-mcp`, og genstart Claude. Vil du altid starte nyeste version, så skriv
   `"args": ["pantry-mcp@latest"]` i konfigurationen.
-- **Docker:** `docker compose pull && docker compose up -d`. Vil du styre opdateringer selv, så
-  sæt `PANTRY_VERSION` i `.env` til en fast version, fx `0.1.0`.
+- **Docker:** Compose-filerne bruger som standard den faste version `0.2.0`. Opdatér med
+  `docker compose pull && docker compose up -d`. Vil du følge flydende opdateringer, så sæt
+  `PANTRY_VERSION=latest`; en fast version kan også vælges med `PANTRY_VERSION`.
 
 ## Eksport
 
