@@ -603,8 +603,15 @@ def _add_one(conn: sqlite3.Connection, item: dict[str, Any], *, source: str, act
         estimated = 1
     else:
         category = str(product["category"] or "").casefold()
-        days = (CATEGORY_SHELF_LIFE_DAYS[category] if category in CATEGORY_SHELF_LIFE_DAYS
-                else DEFAULT_SHELF_LIFE_DAYS.get(LocationKind(loc["kind"])))
+        kind = LocationKind(loc["kind"])
+        if kind is LocationKind.FREEZER:
+            days = FREEZER_SHELF_LIFE_DAYS
+        elif kind is LocationKind.FRIDGE and category in CATEGORY_SHELF_LIFE_DAYS:
+            days = CATEGORY_SHELF_LIFE_DAYS[category]
+        elif category in CATEGORY_SHELF_LIFE_DAYS and CATEGORY_SHELF_LIFE_DAYS[category] is None:
+            days = None
+        else:
+            days = DEFAULT_SHELF_LIFE_DAYS.get(kind)
         best_before = (clock.today() + timedelta(days=days)).isoformat() if days else None
         estimated = int(days is not None)
     now = _now()

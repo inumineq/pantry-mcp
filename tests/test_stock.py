@@ -74,6 +74,20 @@ def test_add_estimates_best_before_from_zone_kind(conn, location, days_ahead):
         (days(days_ahead), True, days_ahead) if days_ahead else (None, False, None))
 
 
+def test_freezer_estimate_takes_precedence_over_category(conn):
+    item = add(conn, "Kyllingebryst", 1, "fryser", category="Kød")
+    assert (item["best_before"], item["best_before_estimated"], item["days_left"]) == (days(90), True, 90)
+
+
+@pytest.mark.parametrize("name,category", [
+    ("Kartofler", "Frugt og grønt"), ("Løg", "Frugt og grønt"), ("Knækbrød", "Brød"),
+    ("Tortillas", "Brød"),
+])
+def test_category_estimates_only_apply_in_fridge(conn, name, category):
+    item = add(conn, name, 1, "skab", category=category)
+    assert (item["days_left"], item["best_before_estimated"]) == (180, True)
+
+
 def test_add_does_not_change_existing_stock_dates(conn):
     old = add(conn, "Ældre vare", 1, "skab")
     conn.execute("UPDATE stock_items SET best_before = NULL, best_before_estimated = 0 WHERE id = ?", (old["id"],))

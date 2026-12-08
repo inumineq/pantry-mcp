@@ -91,7 +91,7 @@ Services:
 - `add_stock(conn, items, *, source, actor=None, dry_run=False)`. Hver vare:
   `{name, quantity, unit?, location, best_before?, product_ref?, source_ref?, ean?, category?,
   label?: bool, note?}`. Uden `best_before` sættes `today + default_shelf_life_days` med
-  `best_before_estimated=1`. Holdbarheden vælges først fra produktet, derefter kategorien og til sidst zonetypen; uden en standard forbliver feltet tomt. `label=True`
+  `best_before_estimated=1`. Holdbarheden vælges først fra produktet. Ellers får fryseren altid 90 dage; kategoridage bruges kun i køl, og andre zoner bruger zonens standard. Kategorier uden holdbarhedsestimat (fx kolonial og husholdning) får ingen dato. `label=True`
   giver en `label_code` som `F-001`. Bogstavet følger zonetypen (F fryser, K køl, S skab, L lager), og
   nummeret er løbende pr. bogstav.
 - `consume_stock(conn, ref, amount, *, location=None, dry_run=False)`. `ref` er et stock_item-id,

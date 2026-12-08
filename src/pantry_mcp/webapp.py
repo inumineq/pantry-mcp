@@ -479,9 +479,10 @@ def item_page(request: Request, conn: Conn, item_id: int) -> HTMLResponse:
 
 @router.post("/vare/{item_id}/dato", dependencies=writes)
 def item_best_before(request: Request, conn: Conn, item_id: int,
-                     best_before: Annotated[str, Form()] = "") -> Response:
+                     best_before: Annotated[str, Form()] = "",
+                     clear_date: Annotated[str | None, Form()] = None) -> Response:
     try:
-        stock.set_best_before(conn, item_id, best_before)
+        stock.set_best_before(conn, item_id, "" if clear_date else best_before)
     except PantryError as e:
         return _page(request, "message.html", status=400, title="Datoen blev ikke ændret", message=str(e))
     return _redirect(f"{PREFIX}/vare/{item_id}")
