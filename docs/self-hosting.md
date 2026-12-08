@@ -3,18 +3,19 @@
 Pantry er et program, du selv kører. Der er ingen fælles tjeneste og ingen konto. Dine data ligger
 i én SQLite-fil hos dig.
 
-Vælg den vej, der passer dig. Ingen af dem er påkrævet, og du kan skifte senere: data ligger i
-samme database.
+Vælg først, hvem der skal kunne nå Pantry. Alle veje bruger din egen database; du kan senere
+ændre adgangsvejen uden at flytte data.
 
-| Vej | Til hvem | Adgang fra |
+| Vej | Adgang | Privatlivsgrænse |
 | --- | --- | --- |
-| [A. Lokalt over stdio](#a-lokalt-over-stdio) | Én person, én computer | Claude Desktop og Claude Code på samme maskine |
-| [B. Docker Compose](#b-docker-compose-på-en-hjemmeserver) | Husstanden, en maskine der altid er tændt | Samme maskine, eller videre via C eller D |
-| [C. Med Tailscale](#c-med-tailscale) | Adgang fra telefon og andre enheder uden åbne porte | Enheder på dit tailnet |
-| [D. Bag egen reverse proxy](#d-bag-egen-reverse-proxy-med-https) | Dig, der allerede har et domæne og en proxy | Internettet via HTTPS |
+| [A. Lokalt over stdio](#a-lokalt-over-stdio) | Claude Desktop/Code på samme computer | Ingen netværksadgang; data bliver på computeren. |
+| [B. Docker Compose](#b-docker-compose-på-en-hjemmeserver) | Serveren lokalt; grundlag for andre veje | Porten er kun lokal som standard. |
+| [C. Med Tailscale](#c-med-tailscale) | Telefoner og computere på dit tailnet | Kun tailnet-enheder kan nå serveren; ingen åbne internetporte. |
+| [D. Bag egen reverse proxy](#d-bag-egen-reverse-proxy-med-https) | Internet og claude.ai | Serveren er offentligt tilgængelig; brug login og HTTPS. |
 
-Vil du bruge Pantry fra claude.ai eller Claude-mobilappen, så kombinér B med C (Funnel) eller D,
-og følg [claude-ai.md](claude-ai.md). Pantry-appen til telefonen er beskrevet i [app.md](app.md).
+Vil du bruge Pantry fra claude.ai eller Claude-mobilappen, så kombinér B med offentlig HTTPS via
+Funnel eller D, og følg [claude-ai.md](claude-ai.md). Funnel er valgfrit. Pantry-appen til
+telefonen er beskrevet i [app.md](app.md).
 
 Alle env-variabler står i [configuration.md](configuration.md).
 

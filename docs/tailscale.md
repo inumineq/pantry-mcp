@@ -4,6 +4,11 @@
 åbne porte i routeren. Serveren kan kun nås fra enheder på dit tailnet. Det er én af flere
 valgfrie veje ([self-hosting.md](self-hosting.md) viser dem alle).
 
+Vælg denne vej, hvis telefoner og computere i husstanden skal dele lageret privat. Tailscale
+afgrænser netværksadgangen til tailnettet; personer med adgang kan stadig se og ændre lageret via
+Pantry-appen. claude.ai kræver en separat offentlig HTTPS-adresse og er ikke en del af denne
+private vej.
+
 Der er to varianter:
 
 - **Sidecar** (`deploy/compose.tailscale.yaml`): Tailscale kører i sin egen container ved siden af
@@ -184,8 +189,9 @@ Genstart Claude Desktop bagefter.
 
 ## Funnel (valgfrit)
 
-Funnel gør serveren offentlig på internettet. Det er kun nødvendigt, hvis du vil bruge Pantry
-fra claude.ai eller Claude-mobilappen, og kræver OAuth. Tillad Funnel for maskinen i policyen:
+Funnel gør serveren offentlig på internettet. Brug det kun, hvis du vælger claude.ai eller
+Claude-mobilappen; almindelig Pantry-adgang på tailnettet kræver det ikke. Offentlig brug kræver
+OAuth. Tillad Funnel for maskinen i policyen:
 
 ```json
 "nodeAttrs": [

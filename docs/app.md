@@ -8,6 +8,12 @@ og skriver de samme data.
 Adressen er `/app/` på din server, fx `https://pantry.<dit-tailnet>.ts.net/app/`. `/` sender
 videre til `/app/`.
 
+Vælg adgangsvej efter, hvem der skal nå serveren: lokalt for én computer, Tailscale for telefoner
+og andre enheder på husstandens tailnet, eller offentlig HTTPS hvis claude.ai skal forbinde.
+Tailnettet begrænser, hvem der kan nå serveren; med offentlig HTTPS er serveren synlig fra
+internettet og skal beskyttes med login. Funnel er kun én valgfri HTTPS-mulighed. Se
+[selvhosting](self-hosting.md) for valg og opsætning.
+
 ## Hvad appen kan
 
 Menuen nederst har fem punkter: Lager, Indkøb, Tilføj, Bekræft og Optæl.
