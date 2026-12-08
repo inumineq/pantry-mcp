@@ -200,7 +200,8 @@ Ejer: `services/recipes.py`, `services/meals.py`, `tools/meals.py`, `tests/test_
   `skipped`.
 - `materialize_assumptions(conn)`: for retter med `date < today` og status `planned` oprettes
   `consumption_assumptions` (`pending`), og lageret trækkes fra med `source='assumption'`. Ubesvarede antagelser
-  ældre end `AUTO_CONFIRM_DAYS` bliver `confirmed`. Den er idempotent og kaldes i starten af alle
+  bliver `confirmed` `AUTO_CONFIRM_DAYS` efter, at spørgsmålet først blev vist (`asked_at`). Den er
+  idempotent og kaldes i starten af alle
   madplan-tools og af `pantry://pending`.
 - `get_pending_confirmations(limit=MAX_QUESTIONS)`: sorteret efter værdi og fordærvelighed
   (kort holdbarhed og fryser/køl først). Basisvarer udelades. Hvert element har et færdigt

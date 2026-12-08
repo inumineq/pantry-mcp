@@ -39,7 +39,8 @@ Når samtalen handler om mad, så kald `get_pending_confirmations` én gang pr. 
 - "Ja" eller "det passer" til en ret: `confirm_consumption` med `meal_id`. Det bekræfter alt for retten.
 - Et tal: `confirm_consumption` med `assumption_id` og `actual_quantity` eller `remaining_quantity`.
 - "Det brugte vi ikke": `rejected`. Retten blev slet ikke lavet: `mark_meal` med status "skipped".
-- Svarer brugeren ikke, så lad det ligge. Ubesvarede antagelser bekræftes automatisk.
+- Svarer brugeren ikke, så lad det ligge. Ubesvarede antagelser bekræftes automatisk syv dage
+  efter, at spørgsmålet først blev vist.
 
 ## Madplan
 

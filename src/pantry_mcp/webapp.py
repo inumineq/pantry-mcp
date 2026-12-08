@@ -442,7 +442,7 @@ def overview(request: Request, conn: Conn) -> HTMLResponse:
 
 
 def _pending_count(conn: sqlite3.Connection) -> int:
-    pending = meals.get_pending_confirmations(conn)
+    pending = meals.get_pending_confirmations(conn, mark_asked=False)
     return len(pending["questions"]) + pending["remaining"]
 
 

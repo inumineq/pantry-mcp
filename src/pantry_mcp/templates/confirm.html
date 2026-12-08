@@ -11,7 +11,7 @@
 <article class="question">
   <p class="question-step mono">{{ loop.index }} af {{ questions|length }}</p>
   <p class="question-text">{{ q.question }}</p>
-  <p class="hint">Reserveret til retten: {{ q.planned|num }}{% if q.unit != 'stk' %} {{ q.unit }}{% endif %}. Allerede trukket fra lager som antagelse: {{ q.assumed|num }}{% if q.unit != 'stk' %} {{ q.unit }}{% endif %}. Dit svar registrerer det faktiske forbrug.</p>
+  <p class="hint">Planlagt til retten: {{ q.planned|num }}{% if q.unit != 'stk' %} {{ q.unit }}{% endif %}. Allerede trukket fra lager som antagelse: {{ q.assumed|num }}{% if q.unit != 'stk' %} {{ q.unit }}{% endif %}. Dit svar registrerer det faktiske forbrug.</p>
   <form method="post" action="{{ app_root(request) }}bekraeft/{{ q.assumption_id }}/ja">
     <button class="primary wide">Ja, {{ q.assumed|num }}{% if q.unit != 'stk' %} {{ q.unit }}{% endif %}</button>
   </form>

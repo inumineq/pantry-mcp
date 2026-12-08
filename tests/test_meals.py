@@ -291,6 +291,22 @@ def test_questions_are_capped_at_three(conn, frozen_now, pantry):
     assert len(meals.get_pending_confirmations(conn, limit=1)["questions"]) == 1
 
 
+def test_unshown_questions_do_not_start_the_auto_confirmation_timer(conn, frozen_now, pantry):
+    plan(conn, SHAKSHUKA, BOLOGNESE)
+    at(frozen_now, 3)
+
+    result = meals.get_pending_confirmations(conn, limit=1)
+    asked = conn.execute("SELECT COUNT(*) FROM consumption_assumptions WHERE asked_at IS NOT NULL").fetchone()[0]
+    assert len(result["questions"]) == 1
+    assert result["remaining"] == 3
+    assert asked == 1
+
+    meals.get_pending_confirmations(conn, mark_asked=False)
+    asked_after_count = conn.execute(
+        "SELECT COUNT(*) FROM consumption_assumptions WHERE asked_at IS NOT NULL").fetchone()[0]
+    assert asked_after_count == 1
+
+
 def test_uncertain_units_are_flagged_in_the_question(conn, frozen_now):
     add(conn, "Kokosmælk", 3, "skab", unit="stk")
     plan(conn, {"date": TUESDAY, "name": "Karry",
