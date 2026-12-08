@@ -186,6 +186,30 @@ def test_minus_one_consumes_one_unit_and_warns_when_reserved(client):
     assert stock.stock_view(conn, item["id"])["quantity"] == 2.0
 
 
+def test_minus_one_consuming_last_unit_returns_done_card(client):
+    conn = conn_of(client)
+    item = stock.add_stock(conn, [{"name": "Ærter", "quantity": 1, "unit": "pose", "location": "fryser"}],
+                           source="mcp")["items"][0]
+
+    resp = client.post(f"/app/vare/{item['id']}/minus-en", headers={**SAME, "HX-Request": "true"})
+
+    assert 'class="item done"' in resp.text
+    assert "Brugt 1 pose." in resp.text
+    assert stock.stock_view(conn, item["id"])["status"] == "consumed"
+
+
+def test_minus_one_reports_shortfall_when_less_than_one_unit(client):
+    conn = conn_of(client)
+    item = stock.add_stock(conn, [{"name": "Ærter", "quantity": 0.5, "unit": "pose", "location": "fryser"}],
+                           source="mcp")["items"][0]
+
+    resp = client.post(f"/app/vare/{item['id']}/minus-en", headers={**SAME, "HX-Request": "true"})
+
+    assert "Brugt 0,5 pose." in resp.text
+    assert "Underskud: der manglede 0,5 pose." in resp.text
+    assert stock.stock_view(conn, item["id"])["status"] == "consumed"
+
+
 def test_actions_without_htmx_redirect_back_to_the_zone(client):
     items = fill(conn_of(client))
     resp = client.post(f"/app/vare/{items['Bolognese']['id']}/halvt", headers=SAME, follow_redirects=False)
@@ -223,7 +247,7 @@ def test_item_page_gathers_every_action_for_the_sheet(client):
     assert resp.status_code == 200
     body = resp.text.split("data-sheet-body")[1]  # det, appen viser i arket
     assert "Bolognese" in body and "6 portion" in body and bolognese["label_code"] in body
-    for action in ("brugt", "halvt", "flyt", "kasser"):
+    for action in ("brugt", "halvt", "minus-en", "flyt", "kasser"):
         assert f'action="/app/vare/{bolognese["id"]}/{action}"' in body
     assert 'name="to_location" value="1"' in body and 'name="to_location" value="2"' not in body  # ikke egen zone
     assert all(f'value="{reason}"' in body for reason in webapp.DISCARD_REASONS)

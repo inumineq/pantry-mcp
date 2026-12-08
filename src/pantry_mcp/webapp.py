@@ -488,7 +488,7 @@ def item_best_before(request: Request, conn: Conn, item_id: int,
 
 
 def _item_action(request: Request, conn: sqlite3.Connection, item_id: int, action: Any) -> Response:
-    """Fælles for brugt/halvt/flyt/kassér: HTMX får det opdaterede kort, ellers tilbage til zonen."""
+    """Fælles for brugt/halvt/−1/flyt/kassér: HTMX får kortet, ellers går brugeren tilbage til zonen."""
     try:
         before = stock.stock_view(conn, item_id)
     except PantryError as e:

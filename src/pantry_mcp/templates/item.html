@@ -30,6 +30,9 @@
   </form>
 
   <div class="pair">
+    <form method="post" action="{{ app_root(request) }}vare/{{ item.id }}/minus-en" data-act="minus-en" hx-boost="false">
+      <button class="wide" aria-label="Brug 1 {{ item.unit }}">−1 {{ item.unit }}</button>
+    </form>
     <form method="post" action="{{ app_root(request) }}vare/{{ item.id }}/brugt" data-act="brugt" hx-boost="false">
       <button class="primary wide">Brugt</button>
     </form>
