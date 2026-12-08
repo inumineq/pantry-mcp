@@ -37,11 +37,13 @@ services:
     restart: unless-stopped
 
   backup:
-    image: ghcr.io/inumineq/pantry-mcp:${PANTRY_VERSION:-0.2.0}
+    build:
+      context: ..
     profiles: [backup]
     command: ["python", "-m", "pantry_mcp.backup"]
     depends_on:
-      - pantry
+      pantry:
+        condition: service_healthy
     environment:
       PANTRY_BACKUP_DIR: /backups
       PANTRY_BACKUP_INTERVAL: ${PANTRY_BACKUP_INTERVAL:-86400}

@@ -193,13 +193,24 @@ docker compose exec pantry rm /data/backup.db
 
 (Tilføj `-f compose.tailscale.yaml` efter `docker compose` i Tailscale-varianten.)
 
+Gendan en manuel backup ved at stoppe Pantry, lægge backupfilen ind som `pantry.db`, slette evt.
+`pantry.db-wal` og `pantry.db-shm` og starte Pantry igen.
+
 ### Valgfri automatisk backup i Docker
 
 Compose kan tage en SQLite-backup dagligt og beholde syv generationer. Backupfilerne ligger i
-`./backups` ved siden af Compose-projektet, ikke i datavolumet. Start backup-sidecaren sådan:
+`./backups` ved siden af Compose-projektet, ikke i datavolumet. Backupmodulet er endnu ikke med i
+udgivelsen `0.2.0`, så backup-sidecaren bygger imaget fra Dockerfile i en lokal klon af repoet.
+Kør kommandoerne fra repoets rod. Opret også backupmappen og giv containerens uid 10001 skriveret:
 
 ```bash
-docker compose --profile backup up -d
+mkdir -p backups && sudo chown 10001 backups
+```
+
+Start backup-sidecaren sådan:
+
+```bash
+docker compose -f deploy/compose.yaml --profile backup up -d
 ```
 
 I Tailscale-varianten tilføjes `-f compose.tailscale.yaml`. Sæt eventuelt
@@ -212,17 +223,16 @@ Gendan en generation med Compose ved at stoppe Pantry og erstatte databasen. Til
 den ønskede generation:
 
 ```bash
-docker compose stop pantry
-docker compose run --rm --no-deps \
+docker compose -f deploy/compose.yaml stop pantry
+docker compose -f deploy/compose.yaml run --rm --no-deps \
   -v "${PANTRY_BACKUP_PATH:-./backups}:/backups:ro" --entrypoint python pantry \
   -c "import pathlib, shutil; db=pathlib.Path('/data/pantry.db'); shutil.copy2('/backups/pantry-2026-12-08T00-00-00Z.db', db); [p.unlink(missing_ok=True) for p in (db.with_name(db.name+'-wal'), db.with_name(db.name+'-shm'))]"
-docker compose up -d pantry
+docker compose -f deploy/compose.yaml up -d pantry
 ```
 
-Tilføj `-f compose.tailscale.yaml` til hver `docker compose`-kommando, hvis du bruger Tailscale.
+Tilføj `-f deploy/compose.tailscale.yaml` til hver `docker compose`-kommando, hvis du bruger
+Tailscale.
 
-Gendan: stop Pantry, læg backupfilen ind som `pantry.db`, slet evt. `pantry.db-wal` og
-`pantry.db-shm`, og start igen.
 
 ## Opdatering
 
