@@ -48,7 +48,7 @@ Disse læses kun af compose-filerne, ikke af Pantry selv.
 
 | Variabel | Standard | Fil | Betydning |
 | --- | --- | --- | --- |
-| `PANTRY_VERSION` | `0.2.0` | begge | Tag på `ghcr.io/inumineq/pantry-mcp`, fx `0.2.0` eller `latest`. |
+| `PANTRY_VERSION` | `0.3.0` | begge | Tag på `ghcr.io/inumineq/pantry-mcp`, fx `0.3.0` eller `latest`. |
 | `PANTRY_BIND` | `127.0.0.1` | `compose.yaml` | Adressen på værten, porten udgives på. |
 | `PANTRY_PUBLISH_PORT` | `8000` | `compose.yaml` | Porten på værten. |
 | `TS_AUTHKEY` | kræves | `compose.tailscale.yaml` | Auth-nøgle fra Tailscale-admin. |

@@ -23,7 +23,7 @@ services:
     restart: unless-stopped
 
   pantry:
-    image: ghcr.io/inumineq/pantry-mcp:${PANTRY_VERSION:-0.2.0}
+    image: ghcr.io/inumineq/pantry-mcp:${PANTRY_VERSION:-0.3.0}
     # Byg selv fra en klon af repoet i stedet: fjern image-linjen og brug
     #   build:
     #     context: ..
@@ -51,8 +51,7 @@ services:
     restart: unless-stopped
 
   backup:
-    build:
-      context: ..
+    image: ghcr.io/inumineq/pantry-mcp:${PANTRY_VERSION:-0.3.0}
     profiles: [backup]
     command: ["python", "-m", "pantry_mcp.backup"]
     depends_on:

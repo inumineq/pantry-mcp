@@ -199,9 +199,8 @@ Gendan en manuel backup ved at stoppe Pantry, lægge backupfilen ind som `pantry
 ### Valgfri automatisk backup i Docker
 
 Compose kan tage en SQLite-backup dagligt og beholde syv generationer. Backupfilerne ligger i
-`./deploy/backups` ved siden af Compose-projektet, ikke i datavolumet. Backupmodulet er endnu ikke med i
-udgivelsen `0.2.0`, så backup-sidecaren bygger imaget fra Dockerfile i en lokal klon af repoet.
-Kør kommandoerne fra repoets rod. Opret også backupmappen og giv containerens uid 10001 skriveret:
+`./deploy/backups` ved siden af Compose-projektet, ikke i datavolumet. Sidecaren bruger samme image
+som Pantry (fra 0.3.0). Kør kommandoerne fra repoets rod. Opret også backupmappen og giv containerens uid 10001 skriveret:
 
 ```bash
 mkdir -p deploy/backups && sudo chown 10001 deploy/backups
