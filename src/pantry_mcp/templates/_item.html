@@ -21,9 +21,9 @@
       <form method="post" action="{{ app_root(request) }}vare/{{ item.id }}/halvt" data-act="halvt" hx-boost="false">
         <button>Halvt</button>
       </form>
-      <form method="post" action="{{ app_root(request) }}vare/{{ item.id }}/minus-en" data-act="minus-en" hx-boost="false">
+      {% if item.unit not in ('g', 'kg', 'ml', 'dl', 'l') %}<form method="post" action="{{ app_root(request) }}vare/{{ item.id }}/minus-en" data-act="minus-en" hx-boost="false">
         <button aria-label="Brug 1 {{ item.unit }}">−1 {{ item.unit }}</button>
-      </form>
+      </form>{% endif %}
       <a class="button square" href="{{ app_root(request) }}vare/{{ item.id }}" data-sheet hx-boost="false" aria-label="Flyt eller kassér {{ item.product }}">{{ icon("more") }}</a>
     </div>
   </div>

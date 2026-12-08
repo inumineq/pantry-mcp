@@ -53,7 +53,7 @@
     }
     const timer = setTimeout(finish, life);
     host.append(el);
-    return { close, finish, setText: (value) => { label.textContent = value; } };
+    return { close, finish };
   }
 
   // --- Svar, der ikke er en side fra appen ---------------------------------------------------------
@@ -166,7 +166,6 @@
       const card = result.card;
       const notice = card?.querySelector(".notice")?.textContent;
       const warning = notice?.match(/(Underskud:.*|Advarsel:.*)/s)?.[0];
-      if (kind === "minus-en" && notice) entry.setText(notice);
       if (warning) toast(warning, { life: 6000 });
       const shown = targets.find((el) => el.classList.contains("item"));
       if (!result.ok || !card) {

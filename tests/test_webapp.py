@@ -198,6 +198,23 @@ def test_minus_one_consuming_last_unit_returns_done_card(client):
     assert stock.stock_view(conn, item["id"])["status"] == "consumed"
 
 
+def test_minus_one_is_hidden_for_weight_units(client):
+    conn = conn_of(client)
+    item = stock.add_stock(conn, [{"name": "Mel", "quantity": 1000, "unit": "g", "location": "skab"}],
+                           source="mcp")["items"][0]
+    location_id = conn.execute("SELECT id FROM locations WHERE kind = 'pantry'").fetchone()[0]
+    zone = client.get(f"/app/zone/{location_id}", headers=AUTH)
+    assert "minus-en" not in zone.text
+    detail = client.get(f"/app/vare/{item['id']}", headers=AUTH)
+    assert "minus-en" not in detail.text
+
+
+def test_unpack_does_not_start_scanner_automatically(client):
+    response = client.get("/app/udpak/vare", headers=AUTH)
+    assert response.status_code == 200
+    assert "data-scan-auto" not in response.text
+
+
 def test_minus_one_reports_shortfall_when_less_than_one_unit(client):
     conn = conn_of(client)
     item = stock.add_stock(conn, [{"name": "Ærter", "quantity": 0.5, "unit": "pose", "location": "fryser"}],

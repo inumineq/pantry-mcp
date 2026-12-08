@@ -479,7 +479,7 @@ def item_page(request: Request, conn: Conn, item_id: int) -> HTMLResponse:
 
 @router.post("/vare/{item_id}/dato", dependencies=writes)
 def item_best_before(request: Request, conn: Conn, item_id: int,
-                     best_before: Annotated[str, Form()]) -> Response:
+                     best_before: Annotated[str, Form()] = "") -> Response:
     try:
         stock.set_best_before(conn, item_id, best_before)
     except PantryError as e:

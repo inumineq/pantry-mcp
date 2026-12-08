@@ -163,11 +163,12 @@ def test_short_secrets_are_fine_when_only_this_machine_can_reach_the_server(sett
     check_settings(dataclasses.replace(settings, **overrides))
 
 
-def test_serve_refuses_the_placeholder_from_the_old_env_example(monkeypatch):
+def test_serve_refuses_the_placeholder_from_the_old_env_example(monkeypatch, tmp_path):
     from pantry_mcp.config import Settings
 
     monkeypatch.setenv("PANTRY_TOKEN", "change-me")
     monkeypatch.setenv("PANTRY_HOST", "0.0.0.0")
+    monkeypatch.setenv("PANTRY_DB", str(tmp_path / "pantry.db"))
     monkeypatch.setattr(app_module.uvicorn, "run", lambda *a, **k: pytest.fail("serveren startede"))
     with pytest.raises(SystemExit, match="PANTRY_TOKEN"):
         app_module.run(Settings.from_env())

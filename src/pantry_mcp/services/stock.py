@@ -35,7 +35,11 @@ DEFAULT_SHELF_LIFE_DAYS: dict[LocationKind, int] = {
     LocationKind.FRIDGE: 7,
     LocationKind.FREEZER: FREEZER_SHELF_LIFE_DAYS,
     LocationKind.PANTRY: 180,
-    LocationKind.STORAGE: 180,
+}
+
+CATEGORY_SHELF_LIFE_DAYS: dict[str, int | None] = {
+    "mejeri": 21, "kød": 5, "pålæg": 7, "fisk": 3, "frugt og grønt": 7,
+    "brød": 7, "frost": FREEZER_SHELF_LIFE_DAYS, "kolonial": None, "husholdning": None, "drikkevarer": 30,
 }
 
 LABEL_LETTERS: dict[LocationKind, str] = {
@@ -299,10 +303,10 @@ def adjust_stock(
 
 
 def set_best_before(
-    conn: sqlite3.Connection, stock_item_id: int, value: str, *, dry_run: bool = False
+    conn: sqlite3.Connection, stock_item_id: int, value: str | None, *, dry_run: bool = False
 ) -> dict[str, Any]:
-    """Ret en vares dato og gør den brugerangivne dato til den gældende dato."""
-    best_before = _parse_date(value)
+    """Ret en vares dato; en tom værdi fjerner datoen."""
+    best_before = _parse_date(value) if value and value.strip() else None
     with transaction(conn, dry_run=dry_run):
         row = conn.execute("SELECT id FROM stock_items WHERE id = ? AND status = 'active'", (stock_item_id,)).fetchone()
         if row is None:
@@ -598,9 +602,11 @@ def _add_one(conn: sqlite3.Connection, item: dict[str, Any], *, source: str, act
         best_before = (clock.today() + timedelta(days=product["default_shelf_life_days"])).isoformat()
         estimated = 1
     else:
-        days = DEFAULT_SHELF_LIFE_DAYS[LocationKind(loc["kind"])]
-        best_before = (clock.today() + timedelta(days=days)).isoformat()
-        estimated = 1
+        category = str(product["category"] or "").casefold()
+        days = (CATEGORY_SHELF_LIFE_DAYS[category] if category in CATEGORY_SHELF_LIFE_DAYS
+                else DEFAULT_SHELF_LIFE_DAYS.get(LocationKind(loc["kind"])))
+        best_before = (clock.today() + timedelta(days=days)).isoformat() if days else None
+        estimated = int(days is not None)
     now = _now()
     label = _next_label(conn, loc["kind"]) if item.get("label") else None
     stock_id = conn.execute(

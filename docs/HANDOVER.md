@@ -91,7 +91,7 @@ Services:
 - `add_stock(conn, items, *, source, actor=None, dry_run=False)`. Hver vare:
   `{name, quantity, unit?, location, best_before?, product_ref?, source_ref?, ean?, category?,
   label?: bool, note?}`. Uden `best_before` sættes `today + default_shelf_life_days` med
-  `best_before_estimated=1`. Er der ingen standard holdbarhed, forbliver feltet tomt. `label=True`
+  `best_before_estimated=1`. Holdbarheden vælges først fra produktet, derefter kategorien og til sidst zonetypen; uden en standard forbliver feltet tomt. `label=True`
   giver en `label_code` som `F-001`. Bogstavet følger zonetypen (F fryser, K køl, S skab, L lager), og
   nummeret er løbende pr. bogstav.
 - `consume_stock(conn, ref, amount, *, location=None, dry_run=False)`. `ref` er et stock_item-id,
@@ -113,7 +113,7 @@ Services:
   at den altid er lig `stock_items.quantity` efter en vilkårlig serie operationer.
 
 Tools (navne er faste): `list_locations`, `list_stock`, `search_stock`, `get_expiring`,
-`add_stock`, `consume_stock`, `adjust_stock`, `move_stock`, `discard_stock`.
+`set_best_before`, `add_stock`, `consume_stock`, `adjust_stock`, `move_stock`, `discard_stock`.
 
 Accept: Claude kan tilføje "6 portioner bolognese i fryseren" og svare på "hvad har vi i
 fryseren?" gennem tools. Testen gør præcis det via `server.call_tool`.
@@ -157,7 +157,8 @@ MCP-klienten fra SDK'et.
 - `add_stock(..., ref_source="handle:nemlig")`: præfikset til butiksreferencen er adskilt fra
   hændelsens `source`. Varer: `{name, quantity, unit?, location, best_before?, product_ref?,
   ean?, category?, label?, note?, source_ref?}`.
-- `consume_stock` fejler ikke ved for lidt på lager. Svaret indeholder `consumed` og `shortfall`.
+- `consume_stock` fejler ikke ved for lidt på lager. Svaret indeholder `consumed`, `shortfall`,
+  `reserved_consumed` og ved underskud eller brug af reserveret lager en dansk `message`.
 - `stock_view(...)["available"]` = quantity − reserved (planlagte retter).
 - `matching.search_products(conn, query)` og `matching.match_tiers` til opslag uden oprettelse.
 - HTTP: `app.py` har dependencyen `db_conn`, som holder databaselåsen. `/api/v1` ligger i `api.py`.

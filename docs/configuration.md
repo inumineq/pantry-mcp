@@ -54,7 +54,7 @@ Disse læses kun af compose-filerne, ikke af Pantry selv.
 | `TS_AUTHKEY` | kræves | `compose.tailscale.yaml` | Auth-nøgle fra Tailscale-admin. |
 | `TS_HOSTNAME` | `pantry` | `compose.tailscale.yaml` | Maskinens navn på tailnettet. Adressen bliver `https://<TS_HOSTNAME>.<dit-tailnet>.ts.net`. |
 | `TS_SERVE_FILE` | `serve.json` | `compose.tailscale.yaml` | `serve.json`: kun dit tailnet. `serve.funnel.json`: offentligt via Tailscale Funnel (kræver OAuth). Se [tailscale.md](tailscale.md). |
-| `PANTRY_BACKUP_PATH` | `./backups` | begge, backup-profil | Mappe på værten; opret den og giv uid 10001 skriveret. |
+| `PANTRY_BACKUP_PATH` | `./backups` (`deploy/backups` fra repoets rod) | begge, backup-profil | Mappe på værten; opret den og giv uid 10001 skriveret. Backup indeholder adgangshemmeligheder og skal krypteres før ekstern lagring. |
 | `PANTRY_BACKUP_INTERVAL` | `86400` | begge, backup-profil | Sekunder mellem backupkopier. |
 | `PANTRY_BACKUP_RETENTION` | `7` | begge, backup-profil | Antal generationer, der beholdes. |
 

@@ -68,7 +68,7 @@ def register(server: MCPServer, ctx: Context) -> None:
     def set_best_before(item_id: int, best_before: str, dry_run: bool = False) -> dict[str, Any]:
         """Ret en vares holdbarhedsdato, fx når et estimat skal erstattes med datoen på pakken.
 
-        Datoen angives som ÅÅÅÅ-MM-DD. `dry_run=true` viser ændringen uden at gemme den."""
+        Datoen angives som ÅÅÅÅ-MM-DD; en tom værdi fjerner datoen. `dry_run=true` viser ændringen uden at gemme den."""
         return ok(**stock.set_best_before(conn, item_id, best_before, dry_run=dry_run))
 
     @server.tool()

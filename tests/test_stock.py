@@ -67,11 +67,11 @@ def test_add_estimates_best_before_from_default_shelf_life(conn):
     assert (item["best_before"], item["best_before_estimated"], item["days_left"]) == (days(7), True, 7)
 
 
-@pytest.mark.parametrize("location,days_ahead", [("køl", 7), ("fryser", 90), ("skab", 180), ("lager", 180)])
+@pytest.mark.parametrize("location,days_ahead", [("køl", 7), ("fryser", 90), ("skab", 180), ("lager", None)])
 def test_add_estimates_best_before_from_zone_kind(conn, location, days_ahead):
     item = add(conn, "Vare uden produktstandard", 1, location)
     assert (item["best_before"], item["best_before_estimated"], item["days_left"]) == (
-        days(days_ahead), True, days_ahead)
+        (days(days_ahead), True, days_ahead) if days_ahead else (None, False, None))
 
 
 def test_add_does_not_change_existing_stock_dates(conn):
@@ -82,6 +82,13 @@ def test_add_does_not_change_existing_stock_dates(conn):
                          (old["id"],)).fetchone()
     assert tuple(prior) == (None, 0)
     assert new["best_before_estimated"] is True
+
+
+def test_long_life_categories_do_not_get_zone_expiry_estimates(conn):
+    rice = add(conn, "Ris", 1, "skab", category="Kolonial")
+    paper = add(conn, "Toiletpapir", 1, "lager", category="Husholdning")
+    assert rice["best_before"] is None
+    assert paper["best_before"] is None
 
 
 def test_add_with_known_best_before_is_not_estimated(conn):
@@ -471,6 +478,13 @@ def test_set_best_before_updates_estimate_and_dry_run(conn):
     assert stock.stock_view(conn, item["id"])["best_before_estimated"] is True
     stock.set_best_before(conn, item["id"], "2026-12-20")
     assert stock.stock_view(conn, item["id"])["best_before"] == "2026-12-20"
+
+
+def test_set_best_before_can_clear_date(conn):
+    item = add(conn, "Vare med dato", 1, "køl", best_before="2026-12-10")
+    result = stock.set_best_before(conn, item["id"], "")
+    assert (result["best_before"], result["best_before_estimated"]) == (None, False)
+    assert stock.stock_view(conn, item["id"])["best_before"] is None
 
 
 @pytest.mark.parametrize("value", ["ikke-en-dato", "2026-02-30"])
